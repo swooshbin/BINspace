@@ -5,6 +5,7 @@ import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import BrandHome from './components/BrandHome';
 import HomePage from './components/HomePage';
+import FavoritesPage from './components/FavoritesPage';
 import WatchPage from './components/WatchPage';
 import UploadModal from './components/UploadModal';
 import EditModal from './components/EditModal';
@@ -27,6 +28,10 @@ function parseHash(h) {
     }
   });
   if ((p[0] === 'watch' || p[0] === 'view') && p[1]) return { page: 'watch', id: p[1], tags: [] };
+  if (p[0] === 'favorites') {
+    const filter = p[1] === 'image' || p[1] === 'video' ? p[1] : 'all';
+    return { page: 'favorites', filter, tags };
+  }
   if (p[0] === 'videos') return { page: 'browse', kind: 'video', cat: p[1] || 'all', tags };
   if (p[0] === 'images') return { page: 'browse', kind: 'image', cat: p[1] || 'all', tags };
   if (p[0] === 'c' && p[1]) return { page: 'legacyCat', cat: p[1], tags };
@@ -130,12 +135,14 @@ export default function App() {
     if (resolvedRoute.page === 'browse') {
       const base = resolvedRoute.kind === 'image' ? '#/images' : '#/videos';
       setLastBrowse(resolvedRoute.cat === 'all' ? base : `${base}/${resolvedRoute.cat}`);
+    } else if (resolvedRoute.page === 'favorites') {
+      setLastBrowse(resolvedRoute.filter === 'all' ? '#/favorites' : `#/favorites/${resolvedRoute.filter}`);
     } else if (resolvedRoute.page === 'brand') {
       setLastBrowse('#/');
     }
     setDrawer(false);
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [resolvedRoute.page, resolvedRoute.kind, resolvedRoute.cat, resolvedRoute.id]);
+  }, [resolvedRoute.page, resolvedRoute.kind, resolvedRoute.cat, resolvedRoute.filter, resolvedRoute.id]);
 
   // 全局拖拽上传（支持视频与图片）
   const dragDepth = useRef(0);
@@ -176,17 +183,29 @@ export default function App() {
   }, [toast]);
 
   const counts = useMemo(() => {
-    const out = { video: { all: 0, none: 0 }, image: { all: 0, none: 0 } };
+    const out = { video: { all: 0, none: 0 }, image: { all: 0, none: 0 }, fav: { all: 0, image: 0, video: 0 } };
     const catById = new Map(categories.map((c) => [c.id, c]));
     for (const v of items) {
       const k = v.media_type === 'image' ? 'image' : 'video';
       out[k].all++;
+      if (v.is_favorite) {
+        out.fav.all++;
+        out.fav[k]++;
+      }
       const c = v.category_id ? catById.get(v.category_id) : null;
       const bucket = c && c.kind === k ? c.id : 'none';
       out[k][bucket] = (out[k][bucket] || 0) + 1;
     }
     return out;
   }, [items, categories]);
+
+  const favorites = useMemo(
+    () =>
+      items
+        .filter((v) => Boolean(v.is_favorite))
+        .sort((a, b) => (b.favorited_at || b.created_at).localeCompare(a.favorited_at || a.created_at)),
+    [items]
+  );
 
   const actions = {
     async addCategory(name, kind = 'video') {
@@ -239,12 +258,32 @@ export default function App() {
     },
     async saveVideo(id, patch) {
       try {
-        await store.updateVideo(id, patch);
+        const cur = items.find((x) => x.id === id);
+        await store.updateVideo(id, patch, Boolean(cur?.is_favorite));
         toast('更改已保存');
         setEditing(null);
         refresh();
       } catch (e) {
         toast(e.message, 'error');
+      }
+    },
+    async toggleFavorite(v) {
+      const nextFav = !v.is_favorite;
+      const prevFav = Boolean(v.is_favorite);
+      const prevTs = v.favorited_at || null;
+      const nowIso = nextFav ? new Date().toISOString() : null;
+      // 乐观更新，星标反馈零延迟
+      setItems((list) =>
+        list.map((it) => (it.id === v.id ? { ...it, is_favorite: nextFav, favorited_at: nowIso } : it))
+      );
+      try {
+        await store.toggleFavorite(v, nextFav);
+        toast(nextFav ? '已加入收藏栏' : '已取消收藏');
+      } catch (e) {
+        setItems((list) =>
+          list.map((it) => (it.id === v.id ? { ...it, is_favorite: prevFav, favorited_at: prevTs } : it))
+        );
+        toast(`收藏操作失败：${e.message}`, 'error');
       }
     },
   };
@@ -266,7 +305,12 @@ export default function App() {
       : isWatch
       ? currentItem?.category_id || 'none'
       : null;
-  const activeTab = resolvedRoute.page === 'brand' ? 'brand' : activeKind;
+  const activeTab =
+    resolvedRoute.page === 'brand'
+      ? 'brand'
+      : resolvedRoute.page === 'favorites'
+      ? 'favorites'
+      : activeKind;
 
   const openUpload = (preferKind) => {
     const k = preferKind || (resolvedRoute.page === 'browse' ? resolvedRoute.kind : 'video');
@@ -282,6 +326,16 @@ export default function App() {
   const setBrowseTags = useCallback((kind, cat, nextTags) => {
     const base = kind === 'image' ? '#/images' : '#/videos';
     const path = cat && cat !== 'all' ? `${base}/${cat}` : base;
+    const qs = nextTags.length ? `?tag=${encodeURIComponent(nextTags.join(','))}` : '';
+    const target = `${path}${qs}`;
+    if (location.hash !== target) {
+      history.replaceState(null, '', `${location.pathname}${location.search}${target}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    }
+  }, []);
+
+  const setFavTags = useCallback((filter, nextTags) => {
+    const path = filter && filter !== 'all' ? `#/favorites/${filter}` : '#/favorites';
     const qs = nextTags.length ? `?tag=${encodeURIComponent(nextTags.join(','))}` : '';
     const target = `${path}${qs}`;
     if (location.hash !== target) {
@@ -314,9 +368,12 @@ export default function App() {
         onClose={() => setDrawer(false)}
         categories={categories}
         counts={counts}
+        favorites={favorites}
         activePage={resolvedRoute.page}
         activeKind={activeKind}
         activeCat={activeCat}
+        activeFavFilter={resolvedRoute.filter || 'all'}
+        activeWatchId={isWatch ? resolvedRoute.id : null}
         actions={actions}
         isCloud={isCloud}
       />
@@ -340,9 +397,25 @@ export default function App() {
             onSearch={(val) => onSearch(val, true)}
             clearSearch={() => setQ('')}
             onTagClick={jumpToTag}
+            onToggleFav={actions.toggleFavorite}
             onEdit={setEditing}
             onDelete={actions.deleteVideo}
             onUpload={openUpload}
+          />
+        ) : resolvedRoute.page === 'favorites' ? (
+          <FavoritesPage
+            filter={resolvedRoute.filter || 'all'}
+            loading={loading}
+            items={items}
+            categories={categories}
+            counts={counts}
+            activeTags={resolvedRoute.tags || []}
+            onChangeTags={(nextTags) => setFavTags(resolvedRoute.filter || 'all', nextTags)}
+            q={q}
+            clearSearch={() => setQ('')}
+            onToggleFav={actions.toggleFavorite}
+            onEdit={setEditing}
+            onDelete={actions.deleteVideo}
           />
         ) : isWatch ? (
           <WatchPage
@@ -352,6 +425,7 @@ export default function App() {
             videos={items}
             categories={categories}
             onTagClick={jumpToTag}
+            onToggleFav={actions.toggleFavorite}
             onEdit={setEditing}
             onDelete={actions.deleteVideo}
           />
@@ -367,6 +441,7 @@ export default function App() {
             onChangeTags={(nextTags) => setBrowseTags(resolvedRoute.kind, resolvedRoute.cat, nextTags)}
             q={q}
             clearSearch={() => setQ('')}
+            onToggleFav={actions.toggleFavorite}
             onEdit={setEditing}
             onDelete={actions.deleteVideo}
             onUpload={openUpload}

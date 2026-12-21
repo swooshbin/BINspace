@@ -21,8 +21,42 @@ const extOf = (name = '', fallback = 'mp4') => {
   return m ? m[1].toLowerCase() : fallback;
 };
 
+const FAV_MARKER = '__fav__';
+const FAV_TIME_KEY = 'vh-fav-times-v1';
+
+function readFavTimes() {
+  try {
+    return JSON.parse(localStorage.getItem(FAV_TIME_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+function writeFavTime(id, iso) {
+  try {
+    const map = readFavTimes();
+    if (iso) map[id] = iso;
+    else delete map[id];
+    localStorage.setItem(FAV_TIME_KEY, JSON.stringify(map));
+  } catch {}
+}
+
 const normTags = (t) =>
-  Array.isArray(t) ? [...new Set(t.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 12) : [];
+  Array.isArray(t)
+    ? [...new Set(t.map((x) => String(x || '').trim()).filter((x) => x && x !== FAV_MARKER))].slice(0, 12)
+    : [];
+
+const withFavMarker = (tags, fav) => {
+  const clean = normTags(tags);
+  return fav ? [...clean, FAV_MARKER] : clean;
+};
+
+const extractFav = (v) => {
+  const raw = Array.isArray(v.tags) ? v.tags : [];
+  const is_favorite = Boolean(v.is_favorite) || Boolean(v.favorited_at) || raw.includes(FAV_MARKER);
+  const localTs = readFavTimes()[v.id] || null;
+  const favorited_at = is_favorite ? localTs || v.favorited_at || v.created_at || new Date().toISOString() : null;
+  return { tags: normTags(raw), is_favorite, favorited_at };
+};
 
 /* ----------------------------- Cloud (Supabase) ----------------------------- */
 function createCloudStore() {
@@ -33,7 +67,7 @@ function createCloudStore() {
     const media_type = v.media_type || (String(v.video_path || '').startsWith('img/') ? 'image' : 'video');
     const video_url = publicUrl(v.video_path);
     const thumb_url = publicUrl(v.thumb_path) || (media_type === 'image' ? video_url : null);
-    return { ...v, media_type, tags: normTags(v.tags), video_url, thumb_url };
+    return { ...v, media_type, ...extractFav(v), video_url, thumb_url };
   };
 
   function xhrUpload(path, blob, contentType, onProgress) {
@@ -124,9 +158,16 @@ function createCloudStore() {
       );
       return mapItem(row);
     },
-    async updateVideo(id, patch) {
-      const next = patch.tags !== undefined ? { ...patch, tags: normTags(patch.tags) } : patch;
+    async updateVideo(id, patch, keepFav = false) {
+      const next = patch.tags !== undefined ? { ...patch, tags: withFavMarker(patch.tags, keepFav) } : patch;
       check(await sb.from('videos').update(next).eq('id', id));
+    },
+    async toggleFavorite(v, nextFav) {
+      const ts = nextFav ? new Date().toISOString() : null;
+      writeFavTime(v.id, ts);
+      const dbTags = withFavMarker(v.tags, nextFav);
+      check(await sb.from('videos').update({ tags: dbTags }).eq('id', v.id));
+      return ts;
     },
     async deleteVideo(v) {
       check(await sb.from('videos').delete().eq('id', v.id));
@@ -216,7 +257,7 @@ function createServerStore() {
       return rows.map((v) => ({
         ...v,
         media_type: v.media_type || 'video',
-        tags: normTags(v.tags),
+        ...extractFav(v),
         thumb_url: v.thumb_url || (v.media_type === 'image' ? v.video_url : null),
       }));
     },
@@ -251,7 +292,17 @@ function createServerStore() {
         }),
       });
     },
-    updateVideo: (id, patch) => api(`/api/videos/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    updateVideo: (id, patch, keepFav = false) => {
+      const next = patch.tags !== undefined ? { ...patch, tags: withFavMarker(patch.tags, keepFav) } : patch;
+      return api(`/api/videos/${id}`, { method: 'PATCH', body: JSON.stringify(next) });
+    },
+    async toggleFavorite(v, nextFav) {
+      const ts = nextFav ? new Date().toISOString() : null;
+      writeFavTime(v.id, ts);
+      const dbTags = withFavMarker(v.tags, nextFav);
+      await api(`/api/videos/${v.id}`, { method: 'PATCH', body: JSON.stringify({ tags: dbTags }) });
+      return ts;
+    },
     deleteVideo: (v) => api(`/api/videos/${v.id}`, { method: 'DELETE' }),
     incrementViews: (id) => api(`/api/videos/${id}/view`, { method: 'POST' }),
     subscribe(onChange) {
@@ -344,7 +395,7 @@ function createLocalStore() {
           const media_type = v.media_type || 'video';
           const video_url = await blobUrl(v.video_path);
           const thumb_url = (await blobUrl(v.thumb_path)) || (media_type === 'image' ? video_url : null);
-          return { ...v, media_type, tags: normTags(v.tags), video_url, thumb_url };
+          return { ...v, media_type, ...extractFav(v), video_url, thumb_url };
         })
       );
       return out.sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -390,11 +441,21 @@ function createLocalStore() {
       notify();
       return row;
     },
-    async updateVideo(id, patch) {
+    async updateVideo(id, patch, keepFav = false) {
       const v = await get('videos', id);
-      const next = patch.tags !== undefined ? { ...patch, tags: normTags(patch.tags) } : patch;
+      const next = patch.tags !== undefined ? { ...patch, tags: withFavMarker(patch.tags, keepFav) } : patch;
       await put('videos', { ...v, ...next });
       notify();
+    },
+    async toggleFavorite(v, nextFav) {
+      const ts = nextFav ? new Date().toISOString() : null;
+      writeFavTime(v.id, ts);
+      const cur = await get('videos', v.id);
+      if (cur) {
+        await put('videos', { ...cur, tags: withFavMarker(cur.tags, nextFav) });
+        notify();
+      }
+      return ts;
     },
     async deleteVideo(v) {
       await del('videos', v.id);

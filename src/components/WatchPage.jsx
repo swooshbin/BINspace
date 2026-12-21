@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { store } from '../store';
 import { colorOf, extLabel, fmtDuration, fmtSize, fmtViews, timeAgo } from '../utils';
-import { IconDownload, IconEdit, IconLink, IconTrash, IconExpand, IconClose } from '../icons';
+import { IconDownload, IconEdit, IconLink, IconTrash, IconExpand, IconClose, IconStar } from '../icons';
 import { Thumb, shareUrl } from './VideoCard';
 import { useToast } from './Toast';
 
 const viewed = new Set();
 
-export default function WatchPage({ video, loading, videos, categories, onTagClick, onEdit, onDelete }) {
+export default function WatchPage({ video, loading, videos, categories, onTagClick, onToggleFav, onEdit, onDelete }) {
   const toast = useToast();
   const [filter, setFilter] = useState('same');
   const [autoNext, setAutoNext] = useState(() => localStorage.getItem('vh-autonext') !== '0');
@@ -109,6 +109,14 @@ export default function WatchPage({ video, loading, videos, categories, onTagCli
           </a>
 
           <div className="watch-actions">
+            <button
+              className={`pill fav-pill ${video.is_favorite ? 'active' : ''}`}
+              onClick={() => onToggleFav?.(video)}
+              aria-pressed={Boolean(video.is_favorite)}
+            >
+              <IconStar filled={Boolean(video.is_favorite)} width="16" height="16" />
+              {video.is_favorite ? '已收藏' : '收藏'}
+            </button>
             {isImg && (
               <button className="pill" onClick={() => setLightbox(true)}>
                 <IconExpand width="16" height="16" /> 放大

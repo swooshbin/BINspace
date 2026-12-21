@@ -26,6 +26,9 @@ export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, 
               <a href="#/" className={activeTab === 'brand' ? 'active' : ''}>
                 主页
               </a>
+              <a href="#/favorites" className={activeTab === 'favorites' ? 'active' : ''}>
+                收藏
+              </a>
               <a href="#/videos" className={activeTab === 'video' ? 'active' : ''}>
                 视频
               </a>

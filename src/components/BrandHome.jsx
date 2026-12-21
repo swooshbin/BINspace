@@ -21,6 +21,7 @@ export default function BrandHome({
   onSearch,
   clearSearch,
   onTagClick,
+  onToggleFav,
   onEdit,
   onDelete,
   onUpload,
@@ -120,6 +121,7 @@ export default function BrandHome({
                       v={v}
                       category={catMap[v.category_id]}
                       onTagClick={(t) => onTagClick?.('video', t)}
+                      onToggleFav={onToggleFav}
                       onEdit={onEdit}
                       onDelete={onDelete}
                     />
@@ -142,6 +144,7 @@ export default function BrandHome({
                       v={v}
                       category={catMap[v.category_id]}
                       onTagClick={(t) => onTagClick?.('image', t)}
+                      onToggleFav={onToggleFav}
                       onEdit={onEdit}
                       onDelete={onDelete}
                     />

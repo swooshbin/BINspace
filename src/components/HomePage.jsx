@@ -30,6 +30,7 @@ export default function HomePage({
   onChangeTags,
   q,
   clearSearch,
+  onToggleFav,
   onEdit,
   onDelete,
   onUpload,
@@ -233,6 +234,7 @@ export default function HomePage({
                 category={catMap[v.category_id]}
                 activeTags={activeTags}
                 onTagClick={toggleTag}
+                onToggleFav={onToggleFav}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
@@ -247,6 +249,7 @@ export default function HomePage({
                 category={catMap[v.category_id]}
                 activeTags={activeTags}
                 onTagClick={toggleTag}
+                onToggleFav={onToggleFav}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />

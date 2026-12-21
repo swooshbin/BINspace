@@ -164,6 +164,23 @@ export const IconBack = S(
   </>
 );
 
+export const IconStar = ({ filled = false, ...props }) => (
+  <svg
+    viewBox="0 0 24 24"
+    width="20"
+    height="20"
+    fill={filled ? 'currentColor' : 'none'}
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    {...props}
+  >
+    <path d="M12 3.2 14.8 8.9l6.3.9-4.55 4.43 1.08 6.27L12 17.55 6.37 20.5l1.08-6.27L2.9 9.8l6.3-.9z" />
+  </svg>
+);
+
 export const Logo = ({ size = 28, className = '' }) => (
   <img
     className={`brand-logo ${className}`.trim()}

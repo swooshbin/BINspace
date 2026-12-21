@@ -1,11 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import { colorOf, extLabel, fmtDuration, fmtViews, timeAgo } from '../utils';
-import { IconDownload, IconEdit, IconImage, IconLink, IconMore, IconPlay, IconTrash } from '../icons';
+import { IconDownload, IconEdit, IconImage, IconLink, IconMore, IconPlay, IconStar, IconTrash } from '../icons';
 import { useToast } from './Toast';
 
 export const shareUrl = (id) => `${location.origin}${location.pathname}#/watch/${id}`;
 
-export function Thumb({ v, hoverPlay = true }) {
+export function FavButton({ active = false, onClick, className = '' }) {
+  return (
+    <button
+      type="button"
+      className={`fav-btn ${active ? 'is-fav' : ''} ${className}`.trim()}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick?.();
+      }}
+      title={active ? '取消收藏' : '加入收藏'}
+      aria-label={active ? '取消收藏' : '加入收藏'}
+      aria-pressed={active}
+    >
+      <IconStar filled={active} width="16" height="16" />
+    </button>
+  );
+}
+
+export function Thumb({ v, hoverPlay = true, onToggleFav }) {
   const isImg = v.media_type === 'image';
   const [hover, setHover] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -56,13 +75,14 @@ export function Thumb({ v, hoverPlay = true }) {
           <div className="preview-bar" />
         </div>
       )}
+      {onToggleFav && <FavButton active={Boolean(v.is_favorite)} onClick={() => onToggleFav(v)} className="thumb-fav" />}
       {!isImg && v.duration > 0 && <span className="duration">{fmtDuration(v.duration)}</span>}
       {isImg && imgBadge && <span className="duration">{imgBadge}</span>}
     </div>
   );
 }
 
-export function VideoMenu({ v, onEdit, onDelete, align = 'right', className = '' }) {
+export function VideoMenu({ v, onToggleFav, onEdit, onDelete, align = 'right', className = '' }) {
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const ref = useRef();
@@ -96,6 +116,12 @@ export function VideoMenu({ v, onEdit, onDelete, align = 'right', className = ''
       </button>
       {open && (
         <div className={`menu ${align}`}>
+          {onToggleFav && (
+            <button onClick={act(() => onToggleFav(v))}>
+              <IconStar filled={Boolean(v.is_favorite)} width="16" height="16" className={v.is_favorite ? 'star-gold' : ''} />
+              {v.is_favorite ? '取消收藏' : '加入收藏'}
+            </button>
+          )}
           <button onClick={act(() => navigator.clipboard.writeText(shareUrl(v.id)).then(() => toast('分享链接已复制')))}>
             <IconLink width="16" height="16" /> 复制分享链接
           </button>
@@ -155,7 +181,7 @@ function CardTags({ tags = [], activeTags = [], onTagClick, limit = 4 }) {
 }
 
 /** Pinterest 风格瀑布流图片卡片：完全按每张图片的真实宽高比展示，无裁切 */
-export function PinCard({ v, category, activeTags = [], onTagClick, onEdit, onDelete }) {
+export function PinCard({ v, category, activeTags = [], onTagClick, onToggleFav, onEdit, onDelete }) {
   const catName = category?.name || '未分类';
   const imgSrc = v.thumb_url || v.video_url;
   const hasRatio = Boolean(v.width && v.height);
@@ -164,7 +190,11 @@ export function PinCard({ v, category, activeTags = [], onTagClick, onEdit, onDe
   return (
     <article className="pin-card">
       <div className="pin-frame">
-        <a className="pin-media" href={`#/watch/${v.id}`} style={hasRatio ? { aspectRatio: `${v.width} / ${v.height}` } : undefined}>
+        <a
+          className="pin-media"
+          href={`#/watch/${v.id}`}
+          style={hasRatio ? { aspectRatio: `${v.width} / ${v.height}` } : undefined}
+        >
           {imgSrc ? (
             <img src={imgSrc} alt={v.title} loading="lazy" decoding="async" />
           ) : (
@@ -176,16 +206,15 @@ export function PinCard({ v, category, activeTags = [], onTagClick, onEdit, onDe
           {imgBadge && <span className="pin-res">{imgBadge}</span>}
         </a>
 
-        <a
-          className="pin-cat"
-          href={`#/images/${category?.id || 'none'}`}
-          title={`查看「${catName}」分类`}
-        >
+        <a className="pin-cat" href={`#/images/${category?.id || 'none'}`} title={`查看「${catName}」分类`}>
           <span className="pin-cat-dot" style={{ '--dot': colorOf(catName) }} />
           <span>{catName}</span>
         </a>
 
-        <VideoMenu v={v} onEdit={onEdit} onDelete={onDelete} className="pin-menu-anchor" />
+        <div className="pin-top-right">
+          {onToggleFav && <FavButton active={Boolean(v.is_favorite)} onClick={() => onToggleFav(v)} className="pin-fav" />}
+          <VideoMenu v={v} onToggleFav={onToggleFav} onEdit={onEdit} onDelete={onDelete} className="pin-menu-inline" />
+        </div>
       </div>
 
       <div className="pin-footer">
@@ -198,13 +227,13 @@ export function PinCard({ v, category, activeTags = [], onTagClick, onEdit, onDe
   );
 }
 
-export default function VideoCard({ v, category, activeTags = [], onTagClick, onEdit, onDelete }) {
+export default function VideoCard({ v, category, activeTags = [], onTagClick, onToggleFav, onEdit, onDelete }) {
   const isImg = v.media_type === 'image';
   const catName = category?.name || '未分类';
   const base = isImg ? '#/images' : '#/videos';
   return (
     <a className="card" href={`#/watch/${v.id}`}>
-      <Thumb v={v} />
+      <Thumb v={v} onToggleFav={onToggleFav} />
       <div className="card-meta">
         <span className="avatar" style={{ '--dot': colorOf(catName) }}>
           {catName.slice(0, 1)}
@@ -228,7 +257,7 @@ export default function VideoCard({ v, category, activeTags = [], onTagClick, on
           </div>
           <CardTags tags={v.tags} activeTags={activeTags} onTagClick={onTagClick} limit={4} />
         </div>
-        <VideoMenu v={v} onEdit={onEdit} onDelete={onDelete} />
+        <VideoMenu v={v} onToggleFav={onToggleFav} onEdit={onEdit} onDelete={onDelete} />
       </div>
     </a>
   );

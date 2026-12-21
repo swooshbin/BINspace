@@ -8,6 +8,7 @@ import {
   IconTrash,
   IconFolder,
   IconCloud,
+  IconStar,
   Logo,
   IconMenu,
 } from '../icons';
@@ -138,19 +139,42 @@ function MediaGroup({ kind, title, icon, categories, counts, activeKind, activeC
   );
 }
 
-export default function Sidebar({ mode, open, onClose, categories, counts, activePage, activeKind, activeCat, actions, isCloud }) {
+export default function Sidebar({
+  mode,
+  open,
+  onClose,
+  categories,
+  counts,
+  favorites = [],
+  activePage,
+  activeKind,
+  activeCat,
+  activeFavFilter = 'all',
+  activeWatchId = null,
+  actions,
+  isCloud,
+}) {
   const videoCats = categories.filter((c) => c.kind === 'video');
   const imageCats = categories.filter((c) => c.kind === 'image');
+  const favCounts = counts.fav || { all: 0, image: 0, video: 0 };
 
   if (mode === 'mini')
     return (
       <nav className="rail" aria-label="快捷导航">
-        <a className={`rail-item ${activePage === 'brand' ? 'active' : ''}`} href="#/" title="品牌主页">
+        <a className={`rail-item ${activePage === 'brand' ? 'active' : ''}`} href="#/" title="主页">
           <IconSparkles />
           <span>主页</span>
         </a>
         <a
-          className={`rail-item ${activePage !== 'brand' && activeKind === 'video' ? 'active' : ''}`}
+          className={`rail-item ${activePage === 'favorites' ? 'active' : ''}`}
+          href="#/favorites"
+          title={`收藏栏 (${favCounts.all || 0})`}
+        >
+          <IconStar filled={favCounts.all > 0} className={favCounts.all > 0 ? 'star-gold' : ''} />
+          <span>收藏</span>
+        </a>
+        <a
+          className={`rail-item ${activePage === 'browse' && activeKind === 'video' ? 'active' : ''}`}
           href="#/videos"
           title="视频类"
         >
@@ -158,7 +182,7 @@ export default function Sidebar({ mode, open, onClose, categories, counts, activ
           <span>视频类</span>
         </a>
         <a
-          className={`rail-item ${activePage !== 'brand' && activeKind === 'image' ? 'active' : ''}`}
+          className={`rail-item ${activePage === 'browse' && activeKind === 'image' ? 'active' : ''}`}
           href="#/images"
           title="图片类"
         >
@@ -169,7 +193,7 @@ export default function Sidebar({ mode, open, onClose, categories, counts, activ
           {(activeKind === 'image' ? imageCats : videoCats).map((c) => (
             <a
               key={c.id}
-              className={`rail-item ${activeCat === c.id ? 'active' : ''}`}
+              className={`rail-item ${activePage === 'browse' && activeCat === c.id ? 'active' : ''}`}
               href={`#/${c.kind === 'image' ? 'images' : 'videos'}/${c.id}`}
               title={`${c.name} (${counts[c.kind]?.[c.id] || 0})`}
             >
@@ -200,8 +224,77 @@ export default function Sidebar({ mode, open, onClose, categories, counts, activ
       <div className="sb-section">
         <a className={`sb-item ${activePage === 'brand' ? 'active' : ''}`} href="#/">
           <IconSparkles width="18" height="18" />
-          <span className="sb-label">品牌主页</span>
+          <span className="sb-label">搜索主页</span>
         </a>
+      </div>
+
+      {/* 左侧收藏栏：一键查看全部收藏，并直接列出所有已收藏的素材 */}
+      <div className="sb-section sb-fav-section">
+        <div className="sb-title">
+          <span>收藏栏</span>
+          {favCounts.all > 0 && (
+            <a className="sb-title-link" href="#/favorites">
+              全部
+            </a>
+          )}
+        </div>
+        <div className="sb-list">
+          <a
+            className={`sb-item ${activePage === 'favorites' && activeFavFilter === 'all' ? 'active' : ''}`}
+            href="#/favorites"
+          >
+            <IconStar
+              width="17"
+              height="17"
+              filled={favCounts.all > 0}
+              className={favCounts.all > 0 ? 'star-gold' : ''}
+            />
+            <span className="sb-label">我的收藏</span>
+            <span className="sb-count">{favCounts.all || 0}</span>
+          </a>
+        </div>
+
+        {favorites.length > 0 ? (
+          <div className="sb-fav-list" aria-label="已收藏素材列表">
+            {favorites.map((v) => (
+              <a
+                key={v.id}
+                className={`sb-fav-item ${activeWatchId === v.id ? 'active' : ''}`}
+                href={`#/watch/${v.id}`}
+                title={v.title}
+              >
+                <span className="sb-fav-thumb">
+                  {v.thumb_url ? (
+                    <img src={v.thumb_url} alt="" loading="lazy" />
+                  ) : v.media_type === 'image' ? (
+                    <IconImage width="14" height="14" />
+                  ) : (
+                    <IconVideo width="14" height="14" />
+                  )}
+                </span>
+                <span className="sb-fav-meta">
+                  <span className="sb-fav-name">{v.title}</span>
+                  <span className="sb-fav-sub">{v.media_type === 'image' ? '图片' : '视频'}</span>
+                </span>
+                <button
+                  type="button"
+                  className="sb-fav-remove"
+                  title="取消收藏"
+                  aria-label={`取消收藏 ${v.title}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    actions.toggleFavorite?.(v);
+                  }}
+                >
+                  <IconStar filled width="13" height="13" />
+                </button>
+              </a>
+            ))}
+          </div>
+        ) : (
+          <p className="sb-fav-empty">点击任意素材的星标即可收藏</p>
+        )}
       </div>
 
       <MediaGroup
@@ -210,7 +303,7 @@ export default function Sidebar({ mode, open, onClose, categories, counts, activ
         icon={<IconVideo width="18" height="18" />}
         categories={videoCats}
         counts={counts.video}
-        activeKind={activePage === 'brand' ? null : activeKind}
+        activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
         activeCat={activeCat}
         actions={actions}
       />
@@ -221,7 +314,7 @@ export default function Sidebar({ mode, open, onClose, categories, counts, activ
         icon={<IconImage width="18" height="18" />}
         categories={imageCats}
         counts={counts.image}
-        activeKind={activePage === 'brand' ? null : activeKind}
+        activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
         activeCat={activeCat}
         actions={actions}
       />
