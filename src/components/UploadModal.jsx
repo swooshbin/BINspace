@@ -1,0 +1,445 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { store, MAX_UPLOAD_MB, isCloud } from '../store';
+import { probeMedia, isImageFile, stripExt, fmtSize, fmtDuration } from '../utils';
+import { autoTag, autoTagEnabled, setAutoTagEnabled, getAutoTagStatus, onAutoTagStatus } from '../autotag';
+import { IconClose, IconUpload, IconPlay, IconImage, IconSparkles } from '../icons';
+import { useToast } from './Toast';
+import CategorySelect from './CategorySelect';
+import TagInput from './TagInput';
+
+let seq = 0;
+
+export default function UploadModal({
+  initialFiles,
+  initialKind = 'video',
+  categories,
+  defaultCat,
+  onAddCategory,
+  onClose,
+  onUploaded,
+}) {
+  const toast = useToast();
+  const inferredKind = useMemo(() => {
+    if (initialFiles?.length) return isImageFile(initialFiles[0]) ? 'image' : 'video';
+    return initialKind === 'image' ? 'image' : 'video';
+  }, [initialFiles, initialKind]);
+
+  const [kind, setKind] = useState(inferredKind);
+  const [items, setItems] = useState([]);
+  const kindCats = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
+  const [catId, setCatId] = useState(() =>
+    defaultCat && categories.some((c) => c.id === defaultCat && c.kind === inferredKind) ? defaultCat : ''
+  );
+  const [desc, setDesc] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [aiOn, setAiOn] = useState(() => autoTagEnabled());
+  const [aiStatus, setAiStatus] = useState(() => getAutoTagStatus());
+  const inputRef = useRef();
+  const added = useRef(new Set());
+  const taggingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => onAutoTagStatus(setAiStatus), []);
+
+  const isImg = kind === 'image';
+  const noun = isImg ? '图片' : '视频';
+
+  // 切换视频/图片大类时，若已选分类不属于新大类则重置
+  useEffect(() => {
+    if (catId && !kindCats.some((c) => c.id === catId)) setCatId('');
+  }, [kind, kindCats, catId]);
+
+  const patch = (key, updater) =>
+    setItems((l) =>
+      l.map((it) => {
+        if (it.key !== key) return it;
+        const p = typeof updater === 'function' ? updater(it) : updater;
+        return { ...it, ...p };
+      })
+    );
+
+  const toggleAi = (checked) => {
+    setAiOn(checked);
+    setAutoTagEnabled(checked);
+    if (checked) {
+      setItems((l) => l.map((it) => (it.tagState === 'error' ? { ...it, tagState: 'idle', tagError: '' } : it)));
+    }
+  };
+
+  const handleBatchCatChange = (nextCatId) => {
+    setCatId(nextCatId);
+    if (!nextCatId) return;
+    setItems((l) =>
+      l.map((it) =>
+        it.mediaType === kind && it.status !== 'done'
+          ? { ...it, categoryId: nextCatId, catManual: true }
+          : it
+      )
+    );
+  };
+
+  const addFiles = (files) => {
+    for (const file of files) {
+      if (added.current.has(file)) continue;
+      added.current.add(file);
+      const key = ++seq;
+      const fileKind = isImageFile(file) ? 'image' : 'video';
+      const tooBig = file.size > MAX_UPLOAD_MB * 1024 * 1024;
+      const presetCat =
+        fileKind === kind && catId
+          ? catId
+          : defaultCat && categories.some((c) => c.id === defaultCat && c.kind === fileKind)
+          ? defaultCat
+          : '';
+      setItems((l) => [
+        ...l,
+        {
+          key,
+          file,
+          mediaType: fileKind,
+          title: stripExt(file.name),
+          categoryId: presetCat,
+          catManual: Boolean(presetCat),
+          tags: [],
+          tagsManual: false,
+          tagState: 'idle', // idle | tagging | done | error
+          tagError: '',
+          status: tooBig ? 'error' : 'probing',
+          error: tooBig ? `超过单文件 ${MAX_UPLOAD_MB}MB 上限` : '',
+          progress: 0,
+        },
+      ]);
+      if (!tooBig) {
+        probeMedia(file).then((meta) => {
+          const thumb = meta.thumbBlob
+            ? URL.createObjectURL(meta.thumbBlob)
+            : fileKind === 'image'
+            ? URL.createObjectURL(file)
+            : null;
+          patch(key, { meta, thumb, status: 'ready' });
+        });
+      }
+    }
+  };
+
+  useEffect(() => {
+    addFiles(initialFiles || []);
+  }, [initialFiles]);
+
+  // 串行执行 CLIP 自动识别队列（每次处理 1 个文件，避免阻塞界面，也不阻断手动上传）
+  useEffect(() => {
+    if (!aiOn || taggingRef.current) return;
+    const next = items.find(
+      (it) =>
+        it.status === 'ready' &&
+        it.tagState === 'idle' &&
+        (it.meta?.thumbBlob || it.mediaType === 'image')
+    );
+    if (!next) return;
+
+    taggingRef.current = true;
+    patch(next.key, { tagState: 'tagging', tagError: '' });
+
+    const itemCats = categories.filter((c) => c.kind === next.mediaType);
+    const src = next.meta?.thumbBlob || next.file;
+
+    autoTag(
+      src,
+      next.mediaType,
+      itemCats.map((c) => c.name)
+    )
+      .then((res) => {
+        if (!mountedRef.current) return;
+        const matchedCat = res.category?.name ? itemCats.find((c) => c.name === res.category.name) : null;
+        patch(next.key, (cur) => ({
+          tagState: 'done',
+          tags: cur.tagsManual ? cur.tags : res.tags || [],
+          categoryId: !cur.catManual && !cur.categoryId && matchedCat ? matchedCat.id : cur.categoryId,
+        }));
+      })
+      .catch((e) => {
+        if (!mountedRef.current) return;
+        patch(next.key, { tagState: 'error', tagError: e?.message || '模型加载失败' });
+      })
+      .finally(() => {
+        taggingRef.current = false;
+      });
+  }, [items, aiOn, categories]);
+
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && !busy && onClose();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [busy, onClose]);
+
+  const ready = items.filter((i) => i.status === 'ready');
+  const taggingCount = items.filter((i) => i.tagState === 'tagging').length;
+  const allDone = items.length > 0 && items.every((i) => i.status === 'done' || i.status === 'error');
+
+  const start = async () => {
+    if (!ready.length) return;
+    setBusy(true);
+    let ok = 0;
+    for (const it of ready) {
+      patch(it.key, { status: 'uploading', progress: 0 });
+      const effectiveCat = it.categoryId || (it.mediaType === kind ? catId || null : null);
+      try {
+        await store.uploadVideo(
+          {
+            file: it.file,
+            thumbBlob: it.meta?.thumbBlob,
+            media_type: it.mediaType,
+            title: it.title.trim() || stripExt(it.file.name),
+            description: desc.trim(),
+            category_id: effectiveCat,
+            tags: it.tags || [],
+            duration: it.meta?.duration || 0,
+            width: it.meta?.width || null,
+            height: it.meta?.height || null,
+          },
+          (p) => patch(it.key, { progress: p })
+        );
+        patch(it.key, { status: 'done', progress: 1 });
+        ok++;
+        onUploaded?.();
+      } catch (e) {
+        patch(it.key, { status: 'error', error: e.message });
+      }
+    }
+    setBusy(false);
+    if (ok) toast(`成功上传 ${ok} 个素材`);
+  };
+
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="modal upload-modal" role="dialog" aria-modal="true" aria-label="上传素材">
+        <div className="modal-head">
+          <h2>上传素材</h2>
+          <div className="segmented" role="tablist">
+            <button
+              type="button"
+              className={!isImg ? 'active' : ''}
+              disabled={busy}
+              onClick={() => setKind('video')}
+            >
+              视频类
+            </button>
+            <button
+              type="button"
+              className={isImg ? 'active' : ''}
+              disabled={busy}
+              onClick={() => setKind('image')}
+            >
+              图片类
+            </button>
+          </div>
+          <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="关闭">
+            <IconClose />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          <div className="dropzone" onClick={() => inputRef.current.click()} onDragOver={(e) => e.preventDefault()}>
+            <div className="dz-icon">
+              <IconUpload />
+            </div>
+            <b>点击选择或拖拽{noun}文件到此处</b>
+            <span className="muted">
+              {isImg
+                ? `支持 PNG / JPG / WebP / GIF / SVG，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`
+                : `支持 MP4 / WebM / MOV 等，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`}
+            </span>
+            <input
+              ref={inputRef}
+              type="file"
+              accept={isImg ? 'image/*' : 'video/*,.mkv,.mov,.m4v'}
+              multiple
+              hidden
+              onChange={(e) => {
+                addFiles([...e.target.files]);
+                e.target.value = '';
+              }}
+            />
+          </div>
+
+          <div className="ai-bar">
+            <label className="ai-toggle-label">
+              <span className="ai-title">
+                <IconSparkles width="15" height="15" />
+                <span>自动按内容分类并生成关键词</span>
+              </span>
+              <span className="toggle">
+                <input type="checkbox" checked={aiOn} disabled={busy} onChange={(e) => toggleAi(e.target.checked)} />
+                <i />
+              </span>
+            </label>
+            <div className="ai-sub">
+              {aiOn ? (
+                aiStatus.state === 'loading' ? (
+                  <span className="ai-pill loading">
+                    正在加载本地 CLIP 视觉模型 {Math.round((aiStatus.progress || 0) * 100)}%（首次约 90MB，之后缓存）
+                  </span>
+                ) : aiStatus.state === 'ready' ? (
+                  <span className="ai-pill ready">CLIP 模型已就绪 · 免费本地识别，不消耗 API</span>
+                ) : aiStatus.state === 'error' ? (
+                  <span className="ai-pill err">模型加载失败（可手动填写关键词或直接上传）</span>
+                ) : (
+                  <span>浏览器端 CLIP 零样本识别（首次使用自动下载约 90MB 模型并缓存，无需 API Key）</span>
+                )
+              ) : (
+                <span>已关闭自动识别，可下方手动选择分类与关键词</span>
+              )}
+            </div>
+          </div>
+
+          {items.length > 0 && (
+            <>
+              <div className="form-row">
+                <label>
+                  批量指定{noun}分类（留空则自动匹配）
+                  <CategorySelect
+                    value={catId}
+                    onChange={handleBatchCatChange}
+                    categories={kindCats}
+                    onAddCategory={(name) => onAddCategory(name, kind)}
+                    disabled={busy}
+                  />
+                </label>
+                <label className="grow">
+                  描述（可选，应用到本次所有素材）
+                  <input
+                    value={desc}
+                    onChange={(e) => setDesc(e.target.value)}
+                    placeholder={isImg ? '例如：参考图、概念设定、灵感收集' : '例如：4K 航拍，适合片头'}
+                    disabled={busy}
+                  />
+                </label>
+              </div>
+
+              <ul className="up-list">
+                {items.map((it) => {
+                  const itemCats = categories.filter((c) => c.kind === it.mediaType);
+                  return (
+                    <li key={it.key} className={`up-item ${it.status}`}>
+                      <div className="up-thumb">
+                        {it.thumb ? (
+                          <img src={it.thumb} alt="" />
+                        ) : it.mediaType === 'image' ? (
+                          <IconImage />
+                        ) : (
+                          <IconPlay />
+                        )}
+                        {it.mediaType === 'video' && it.meta?.duration > 0 && (
+                          <span className="duration">{fmtDuration(it.meta.duration)}</span>
+                        )}
+                        {it.mediaType === 'image' && <span className="duration">图片</span>}
+                      </div>
+                      <div className="up-info">
+                        <div className="up-top-row">
+                          <input
+                            value={it.title}
+                            onChange={(e) => patch(it.key, { title: e.target.value })}
+                            disabled={busy || it.status === 'done'}
+                            placeholder="素材标题"
+                          />
+                          <select
+                            className="up-cat-select"
+                            value={it.categoryId}
+                            disabled={busy || it.status === 'done'}
+                            aria-label="单文件分类"
+                            onChange={(e) => patch(it.key, { categoryId: e.target.value, catManual: true })}
+                          >
+                            <option value="">未分类</option>
+                            {itemCats.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <TagInput
+                          compact
+                          value={it.tags}
+                          disabled={busy || it.status === 'done'}
+                          placeholder={it.tagState === 'tagging' ? 'AI 识别关键词中…' : '添加关键词（回车确认）'}
+                          onChange={(next) => patch(it.key, { tags: next, tagsManual: true })}
+                        />
+
+                        <div className="up-sub">
+                          <span>{fmtSize(it.file.size)}</span>
+                          {it.meta?.width ? (
+                            <span>
+                              {it.meta.width}×{it.meta.height}
+                            </span>
+                          ) : null}
+                          {it.tagState === 'tagging' && <span className="st ai">✨ AI 识别中…</span>}
+                          {it.tagState === 'done' && it.tags.length > 0 && (
+                            <span className="st ai-done">✨ 已自动匹配</span>
+                          )}
+                          {it.tagState === 'error' && (
+                            <span className="st muted" title={it.tagError}>
+                              自动识别跳过
+                            </span>
+                          )}
+                          <span className={`st ${it.status}`}>
+                            {
+                              {
+                                probing: '解析中…',
+                                ready: '待上传',
+                                uploading: `上传中 ${Math.round(it.progress * 100)}%`,
+                                done: '✓ 已完成',
+                                error: it.error,
+                              }[it.status]
+                            }
+                          </span>
+                        </div>
+                        {(it.status === 'uploading' || it.status === 'done') && (
+                          <div className="progress">
+                            <i style={{ width: `${it.progress * 100}%` }} />
+                          </div>
+                        )}
+                      </div>
+                      {!busy && it.status !== 'done' && (
+                        <button
+                          className="icon-btn sm"
+                          title="移除"
+                          onClick={() => setItems((l) => l.filter((x) => x.key !== it.key))}
+                        >
+                          <IconClose />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+          {!isCloud && <p className="hint">当前为浏览器本地模式：素材保存在本机浏览器。</p>}
+        </div>
+
+        <div className="modal-foot">
+          <span className="muted">
+            {items.length ? `共 ${items.length} 个文件${taggingCount ? ' · 正在识别内容…' : ''}` : ''}
+          </span>
+          {allDone ? (
+            <button className="btn accent" onClick={onClose}>
+              完成
+            </button>
+          ) : (
+            <button className="btn accent" disabled={busy || !ready.length} onClick={start}>
+              {busy ? '上传中…' : ready.length ? `上传 ${ready.length} 个${noun}` : `上传${noun}`}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
