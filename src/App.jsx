@@ -250,7 +250,8 @@ export default function App() {
   };
 
   const isWatch = resolvedRoute.page === 'watch';
-  const sidebarMode = isWatch || !wide ? 'drawer' : railFull ? 'full' : 'mini';
+  const isMinimalHome = resolvedRoute.page === 'brand' && !q;
+  const sidebarMode = isWatch || isMinimalHome || !wide ? 'drawer' : railFull ? 'full' : 'mini';
   const activeKind =
     resolvedRoute.page === 'browse'
       ? resolvedRoute.kind
@@ -305,7 +306,7 @@ export default function App() {
         theme={theme}
         onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         activeTab={activeTab}
-        hideSearch={resolvedRoute.page === 'brand' && !q}
+        minimal={isMinimalHome}
       />
       <Sidebar
         mode={sidebarMode}

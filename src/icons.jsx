@@ -168,7 +168,7 @@ export const Logo = ({ size = 28, className = '' }) => (
   <img
     className={`brand-logo ${className}`.trim()}
     src="./logo.png?v=2"
-    alt="BINspace"
+    alt="IF Creative"
     width={size}
     height={size}
     draggable="false"

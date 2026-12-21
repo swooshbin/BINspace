@@ -3,8 +3,8 @@ import { Player } from '@remotion/player';
 
 export const LOGO_FPS = 60;
 export const LOGO_DURATION = 5 * LOGO_FPS; // 5s seamless loop (300 frames @ 60fps)
-export const LOGO_WIDTH = 560;
-export const LOGO_HEIGHT = 216;
+export const LOGO_WIDTH = 620;
+export const LOGO_HEIGHT = 196;
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
@@ -325,16 +325,18 @@ function GoldenSparkles() {
   );
 }
 
-// 品牌字标：承接星光涟漪，逐字轻盈跳动
+// 品牌字标 IF Creative：承接星光涟漪，逐字轻盈跳动
 const BRAND_LETTERS = [
-  { ch: 'B', accent: true },
-  { ch: 'I', accent: true },
-  { ch: 'N', accent: true },
-  { ch: 's', accent: false },
-  { ch: 'p', accent: false },
-  { ch: 'a', accent: false },
-  { ch: 'c', accent: false },
-  { ch: 'e', accent: false },
+  { ch: 'I', color: '#1085FF', weight: 800 },
+  { ch: 'F', color: '#00CEA6', weight: 800, gapAfter: true },
+  { ch: 'C', weight: 650 },
+  { ch: 'r', weight: 650 },
+  { ch: 'e', weight: 650 },
+  { ch: 'a', weight: 650 },
+  { ch: 't', weight: 650 },
+  { ch: 'i', weight: 650 },
+  { ch: 'v', weight: 650 },
+  { ch: 'e', weight: 650 },
 ];
 
 function AnimatedWordmark({ dark }) {
@@ -345,9 +347,8 @@ function AnimatedWordmark({ dark }) {
     <div
       style={{
         display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        marginLeft: 10,
+        alignItems: 'center',
+        marginLeft: 14,
         userSelect: 'none',
       }}
     >
@@ -357,35 +358,29 @@ function AnimatedWordmark({ dark }) {
           alignItems: 'baseline',
           fontFamily:
             "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Helvetica Neue', sans-serif",
-          fontSize: 70,
-          fontWeight: 800,
-          letterSpacing: '-0.04em',
+          fontSize: 64,
+          letterSpacing: '-0.035em',
           lineHeight: 1,
         }}
       >
         {BRAND_LETTERS.map((item, i) => {
-          const start = (1.58 + i * 0.045) * fps;
-          const peak = start + 0.16 * fps;
-          const end = start + 0.42 * fps;
-          const dy = interpolate(frame, [start, peak, end], [0, -9, 0], {
+          const start = (1.56 + i * 0.04) * fps;
+          const peak = start + 0.15 * fps;
+          const end = start + 0.4 * fps;
+          const lift = item.color ? -9 : -5.5;
+          const dy = interpolate(frame, [start, peak, end], [0, lift, 0], {
             ...CLAMP,
             easing: [EASE_OUT, EASE_SOFT_SPRING],
           });
-          const color = item.accent
-            ? i === 0
-              ? '#1085FF'
-              : i === 1
-              ? '#00CEA6'
-              : '#FFBB00'
-            : dark
-            ? '#F5F5F7'
-            : '#1D1D1F';
+          const color = item.color || (dark ? '#F5F5F7' : '#1D1D1F');
           return (
             <span
               key={i}
               style={{
                 display: 'inline-block',
                 color,
+                fontWeight: item.weight,
+                marginRight: item.gapAfter ? 14 : 0,
                 translate: `0px ${dy}px`,
               }}
             >
@@ -393,18 +388,6 @@ function AnimatedWordmark({ dark }) {
             </span>
           );
         })}
-      </div>
-      <div
-        style={{
-          marginTop: 8,
-          fontSize: 15,
-          fontWeight: 500,
-          letterSpacing: '0.16em',
-          color: dark ? '#8E8E93' : '#6E6E73',
-          opacity: interpolate(frame, [1.5 * fps, 1.9 * fps, 2.5 * fps], [0.78, 1, 0.78], CLAMP),
-        }}
-      >
-        AI MEDIA SEARCH
       </div>
     </div>
   );
@@ -423,11 +406,11 @@ export function BinspaceLogoComposition({ dark = false }) {
       }}
     >
       <svg
-        width="178"
-        height="172"
+        width="156"
+        height="150"
         viewBox="0 0 364 350"
         style={{ overflow: 'visible', flexShrink: 0 }}
-        aria-label="BINspace 动态徽标"
+        aria-label="IF Creative 动态徽标"
       >
         <defs>
           <radialGradient id="binStarGlow" cx="50%" cy="50%" r="50%">

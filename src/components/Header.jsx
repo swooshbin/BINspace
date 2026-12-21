@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { IconMenu, IconSearch, IconUpload, IconSun, IconMoon, IconClose, Logo } from '../icons';
 
-export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, activeTab, hideSearch = false }) {
+export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, activeTab, minimal = false }) {
   const [val, setVal] = useState(q);
   useEffect(() => setVal(q), [q]);
 
@@ -11,29 +11,33 @@ export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, 
   };
 
   return (
-    <header className="header">
+    <header className={`header ${minimal ? 'minimal' : ''}`}>
       <div className="h-left">
         <button className="icon-btn" onClick={onMenu} title="切换侧边栏" aria-label="切换侧边栏">
           <IconMenu />
         </button>
-        <a className="logo" href="#/" onClick={() => onSearch('', false)}>
-          <Logo size={28} />
-          <span className="logo-word">BINspace</span>
-        </a>
-        <nav className="top-nav" aria-label="主栏目">
-          <a href="#/" className={activeTab === 'brand' ? 'active' : ''}>
-            主页
-          </a>
-          <a href="#/videos" className={activeTab === 'video' ? 'active' : ''}>
-            视频类
-          </a>
-          <a href="#/images" className={activeTab === 'image' ? 'active' : ''}>
-            图片类
-          </a>
-        </nav>
+        {!minimal && (
+          <>
+            <a className="logo" href="#/" onClick={() => onSearch('', false)}>
+              <Logo size={28} />
+              <span className="logo-word">IF Creative</span>
+            </a>
+            <nav className="top-nav" aria-label="主栏目">
+              <a href="#/" className={activeTab === 'brand' ? 'active' : ''}>
+                主页
+              </a>
+              <a href="#/videos" className={activeTab === 'video' ? 'active' : ''}>
+                视频
+              </a>
+              <a href="#/images" className={activeTab === 'image' ? 'active' : ''}>
+                图片
+              </a>
+            </nav>
+          </>
+        )}
       </div>
 
-      {hideSearch ? (
+      {minimal ? (
         <div className="search-spacer" />
       ) : (
         <form className="search" onSubmit={submit}>
@@ -45,7 +49,7 @@ export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, 
                 setVal(e.target.value);
                 onSearch(e.target.value.trim(), false);
               }}
-              placeholder="搜索视频、图片、分类、关键词或描述"
+              placeholder="搜索视频、图片、分类或 #关键词"
               aria-label="搜索素材"
             />
             {val && (
@@ -75,10 +79,16 @@ export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, 
         >
           {theme === 'dark' ? <IconSun /> : <IconMoon />}
         </button>
-        <button className="btn accent upload-btn" onClick={onUpload}>
-          <IconUpload width="16" height="16" />
-          <span>上传素材</span>
-        </button>
+        {minimal ? (
+          <button className="icon-btn" onClick={onUpload} title="上传素材" aria-label="上传素材">
+            <IconUpload width="19" height="19" />
+          </button>
+        ) : (
+          <button className="btn accent upload-btn" onClick={onUpload}>
+            <IconUpload width="16" height="16" />
+            <span>上传素材</span>
+          </button>
+        )}
       </div>
     </header>
   );

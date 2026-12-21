@@ -27,15 +27,15 @@ export default function SplashLoader({ loading }) {
   if (gone) return null;
 
   return (
-    <div className={`splash ${hiding ? 'hide' : ''}`} aria-live="polite" aria-label="BINspace 正在加载">
+    <div className={`splash ${hiding ? 'hide' : ''}`} aria-live="polite" aria-label="IF Creative 正在加载">
       <div className="splash-inner">
         <div className="splash-logo-stage">
           <div className="splash-aura" />
           <div className="splash-ring" />
           <Logo size={84} className="splash-logo" />
         </div>
-        <div className="splash-brand">BINspace</div>
-        <div className="splash-sub">视频与图片云端素材空间</div>
+        <div className="splash-brand">IF Creative</div>
+        <div className="splash-sub">视频与图片创意素材空间</div>
         <div className="splash-bar">
           <i />
         </div>

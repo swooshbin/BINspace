@@ -192,7 +192,7 @@ export default function Sidebar({ mode, open, onClose, categories, counts, activ
           </button>
           <a className="logo" href="#/">
             <Logo size={26} />
-            <span className="logo-word">BINspace</span>
+            <span className="logo-word">IF Creative</span>
           </a>
         </div>
       )}

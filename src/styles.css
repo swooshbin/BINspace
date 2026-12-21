@@ -2020,28 +2020,36 @@ select:focus {
   max-height: 240px;
 }
 
-/* ---------------- Google-Style Search Homepage & Remotion Logo ---------------- */
+/* ---------------- Google-Style Minimal Homepage, Remotion Logo & Snow ---------------- */
 .search-spacer { flex: 1; }
+.header.minimal {
+  background: transparent;
+  border-bottom-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 
 .g-home {
-  min-height: calc(100vh - 116px);
+  min-height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 20px 16px 56px;
+  padding: 0 16px 9vh;
 }
 .g-center {
   width: 100%;
-  max-width: 680px;
+  max-width: 620px;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 .g-logo-stage {
+  position: relative;
+  z-index: 2;
   width: 100%;
-  max-width: 410px;
-  margin-bottom: 24px;
+  max-width: 440px;
+  margin-bottom: 34px;
   display: flex;
   justify-content: center;
 }
@@ -2053,32 +2061,41 @@ select:focus {
 .g-search-wrap {
   position: relative;
   width: 100%;
-  max-width: 616px;
+  max-width: 584px;
   z-index: 20;
 }
+.g-snow-canvas {
+  position: absolute;
+  left: -12px;
+  top: -114px;
+  pointer-events: none;
+  z-index: 6;
+}
 .g-search-box {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   height: 52px;
-  padding: 0 12px 0 20px;
+  padding: 0 10px 0 20px;
   border-radius: 26px;
   background: var(--bg-elev);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.045);
   transition: box-shadow 0.2s ease, border-color 0.2s ease, border-radius 0.14s ease;
 }
 .g-search-box:hover,
 .g-search-box:focus-within {
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.09);
-  border-color: transparent;
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.085);
+  border-color: rgba(140, 188, 240, 0.45);
 }
 [data-theme='dark'] .g-search-box {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
 }
 [data-theme='dark'] .g-search-box:hover,
 [data-theme='dark'] .g-search-box:focus-within {
-  border-color: var(--line-strong);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+  border-color: rgba(180, 218, 255, 0.34);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.62);
 }
 .g-search-wrap.has-suggest .g-search-box {
   border-radius: 24px 24px 0 0;
@@ -2097,7 +2114,7 @@ select:focus {
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 16px;
+  font-size: 15.5px;
   color: var(--fg);
 }
 .g-search-box input::placeholder {
@@ -2109,7 +2126,7 @@ select:focus {
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
-  color: var(--fg2);
+  color: var(--fg3);
   flex: none;
   transition: background-color 0.16s ease, color 0.16s ease;
 }
@@ -2117,18 +2134,8 @@ select:focus {
   background: var(--surface);
   color: var(--fg);
 }
-.g-search-act.upload {
-  color: var(--accent);
-}
 .g-search-act.upload:hover {
-  background: rgba(0, 113, 227, 0.12);
-}
-.g-search-sep {
-  width: 1px;
-  height: 22px;
-  background: var(--line);
-  margin: 0 4px;
-  flex: none;
+  color: var(--accent);
 }
 
 .g-suggest {
@@ -2136,6 +2143,7 @@ select:focus {
   left: 0;
   right: 0;
   top: 100%;
+  z-index: 4;
   background: var(--bg-elev);
   border: 1px solid var(--line);
   border-top: 0;
@@ -2219,105 +2227,33 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 22px;
+  gap: 12px;
+  margin-top: 26px;
 }
 .g-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 7px;
+  min-width: 108px;
   height: 38px;
-  padding: 0 18px;
+  padding: 0 22px;
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid transparent;
   color: var(--fg);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
 }
-.g-btn:hover:not(:disabled) {
+.g-btn svg { color: var(--fg2); transition: color 0.16s ease; }
+.g-btn:hover {
   background: var(--bg-elev);
   border-color: var(--line-strong);
   box-shadow: var(--shadow-xs);
 }
-.g-btn:active:not(:disabled) { transform: scale(0.97); }
-
-.g-shortcuts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(76px, 98px));
-  justify-content: center;
-  gap: 6px 10px;
-  margin-top: 28px;
-  width: 100%;
-  max-width: 440px;
-}
-.g-tile {
-  width: 100%;
-  padding: 12px 6px 10px;
-  border-radius: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 9px;
-  transition: background-color 0.16s ease, transform 0.16s ease;
-}
-.g-tile:hover {
-  background: var(--surface);
-  transform: translateY(-2px);
-}
-.g-tile-ico {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 18px;
-  font-weight: 700;
-  box-shadow: var(--shadow-xs);
-}
-.g-tile-ico.image {
-  background: rgba(0, 206, 166, 0.14);
-  color: #00b392;
-}
-.g-tile-ico.video {
-  background: rgba(16, 133, 255, 0.14);
-  color: #1085ff;
-}
-.g-tile-ico.cat {
-  background: var(--dot, var(--accent));
-  color: #ffffff;
-}
-.g-tile-ico.add {
-  background: var(--surface);
-  color: var(--fg);
-  border: 1px dashed var(--line-strong);
-}
-.g-tile-label {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--fg);
-  max-width: 78px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.g-hot-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 22px;
-  max-width: 620px;
-}
-.g-hot-label {
-  font-size: 12px;
-  color: var(--fg3);
-  margin-right: 2px;
-}
+.g-btn:hover svg { color: var(--fg); }
+.g-btn:active { transform: scale(0.97); }
 
 @media (hover: none) {
   .pin-menu-anchor .more { opacity: 0.92; }
@@ -2349,10 +2285,9 @@ select:focus {
   .upload-btn { width: 36px; height: 36px; padding: 0; }
   .home-head { flex-direction: column; align-items: flex-start; }
   .home-head h1 { font-size: 26px; }
-  .g-logo-stage { max-width: 310px; margin-bottom: 18px; }
+  .g-logo-stage { max-width: 310px; margin-bottom: 26px; }
   .g-search-box { height: 48px; padding: 0 10px 0 16px; }
   .g-search-box input { font-size: 15px; }
-  .g-shortcuts { grid-template-columns: repeat(4, minmax(64px, 84px)); gap: 4px; }
   .masonry { gap: 12px; }
   .masonry-col { gap: 14px; }
   .up-top-row { flex-direction: column; align-items: stretch; }

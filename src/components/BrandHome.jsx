@@ -2,22 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import VideoCard, { PinCard } from './VideoCard';
 import MasonryGrid from './MasonryGrid';
 import BinspaceLogoPlayer from '../remotion/BinspaceLogoAnim';
+import SearchSnowOverlay from './SearchSnowOverlay';
 import {
   IconUpload,
   IconVideo,
   IconImage,
   IconSearch,
   IconClose,
-  IconPlus,
   IconSparkles,
   Logo,
 } from '../icons';
-import { colorOf } from '../utils';
 
 export default function BrandHome({
   items,
   categories,
-  counts,
   q,
   theme = 'light',
   onSearch,
@@ -43,7 +41,6 @@ export default function BrandHome({
 
   const catMap = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c])), [categories]);
 
-  // 统计全站热门关键词（记录最多出现于图片还是视频，以便点击精准跳转）
   const hotTags = useMemo(() => {
     const stats = new Map();
     for (const v of items) {
@@ -58,17 +55,7 @@ export default function BrandHome({
     return [...stats.values()].sort((a, b) => b.total - a.total);
   }, [items]);
 
-  // Chrome 风格快捷方式：图片瀑布流 + 视频库 + 数量最多的前 5 个分类
-  const shortcuts = useMemo(() => {
-    const rankedCats = categories
-      .map((c) => ({ ...c, n: counts[c.kind]?.[c.id] || 0 }))
-      .filter((c) => c.n > 0)
-      .sort((a, b) => b.n - a.n)
-      .slice(0, 5);
-    return rankedCats;
-  }, [categories, counts]);
-
-  // 输入联想（类似 Google 搜索即时建议）
+  // 输入联想（仅在用户输入时优雅浮现，平时保持极致极简）
   const suggestions = useMemo(() => {
     const kw = draft.trim().toLowerCase();
     if (!kw) return { tags: [], items: [] };
@@ -101,13 +88,6 @@ export default function BrandHome({
     else clearSearch?.();
   };
 
-  const feelingLucky = () => {
-    if (!items.length) return;
-    const pick = items[Math.floor(Math.random() * items.length)];
-    location.hash = `#/watch/${pick.id}`;
-  };
-
-  // 搜索结果页（保持类似 Google 结果页的清爽体验）
   if (searchResults) {
     const matchedVideos = searchResults.filter((v) => v.media_type !== 'image');
     const matchedImages = searchResults.filter((v) => v.media_type === 'image');
@@ -119,7 +99,7 @@ export default function BrandHome({
             <p className="muted">
               共找到 {searchResults.length} 个匹配 “{q}” 的素材 ·{' '}
               <button className="link" onClick={clearSearch}>
-                返回搜索主页
+                返回主页
               </button>
             </p>
           </div>
@@ -176,9 +156,9 @@ export default function BrandHome({
               <Logo size={68} />
             </div>
             <h2>没有找到匹配的素材</h2>
-            <p className="muted">换个关键词试试，或返回搜索主页浏览视频与图片库。</p>
+            <p className="muted">换个关键词试试，或返回主页。</p>
             <button className="btn accent" onClick={clearSearch}>
-              返回搜索主页
+              返回主页
             </button>
           </div>
         )}
@@ -192,22 +172,23 @@ export default function BrandHome({
   return (
     <div className="g-home">
       <div className="g-center">
-        {/* 搜索框顶部：Remotion 60fps 矢量循环动效 Logo */}
-        <div className="g-logo-stage" aria-label="BINspace 动态 Logo">
+        {/* 搜索框顶部：Remotion 60fps 循环动效 IF Creative Logo */}
+        <div className="g-logo-stage" aria-label="IF Creative 动态 Logo">
           <BinspaceLogoPlayer dark={theme === 'dark'} />
         </div>
 
-        {/* 谷歌风格胶囊搜索框 + 即时联想下拉 */}
+        {/* 极致极简搜索框 + 顶部飘雪积雪持续小动画 */}
         <div className={`g-search-wrap ${showSuggest ? 'has-suggest' : ''}`} ref={boxRef}>
+          <SearchSnowOverlay dark={theme === 'dark'} />
           <form className="g-search-box" onSubmit={submitSearch} role="search">
-            <IconSearch className="g-search-ico" width="20" height="20" />
+            <IconSearch className="g-search-ico" width="19" height="19" />
             <input
               type="text"
               value={draft}
               onFocus={() => setFocused(true)}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setFocused(false)}
-              placeholder="在 BINspace 中搜索视频、图片、分类或 #关键词"
+              placeholder="搜索视频、图片或 #关键词"
               aria-label="搜索素材"
               autoComplete="off"
             />
@@ -222,15 +203,14 @@ export default function BrandHome({
                 <IconClose width="16" height="16" />
               </button>
             )}
-            <span className="g-search-sep" aria-hidden="true" />
             <button
               type="button"
               className="g-search-act upload"
               onClick={() => onUpload?.('image')}
-              title="上传图片或视频（支持 AI 自动分类与打关键词）"
+              title="上传素材"
               aria-label="上传素材"
             >
-              <IconUpload width="18" height="18" />
+              <IconUpload width="17" height="17" />
             </button>
           </form>
 
@@ -282,69 +262,17 @@ export default function BrandHome({
           )}
         </div>
 
-        {/* 谷歌风格双动作按钮 */}
+        {/* 极致极简：仅保留两个入口按钮 —— 视频 & 图片 */}
         <div className="g-actions">
-          <button
-            type="button"
-            className="g-btn"
-            onClick={() => (draft.trim() ? onSearch?.(draft.trim()) : (location.hash = '#/images'))}
-          >
-            {draft.trim() ? 'BINspace 搜索' : `图片瀑布流 (${counts.image.all || 0})`}
-          </button>
           <a className="g-btn" href="#/videos">
-            视频素材库 ({counts.video.all || 0})
+            <IconVideo width="16" height="16" />
+            <span>视频</span>
           </a>
-          <button type="button" className="g-btn" onClick={feelingLucky} disabled={!items.length}>
-            手气不错
-          </button>
+          <a className="g-btn" href="#/images">
+            <IconImage width="16" height="16" />
+            <span>图片</span>
+          </a>
         </div>
-
-        {/* Chrome 新标签页风格圆形快捷方式 */}
-        <div className="g-shortcuts" aria-label="快捷入口">
-          <a className="g-tile" href="#/images">
-            <span className="g-tile-ico image">
-              <IconImage width="21" height="21" />
-            </span>
-            <span className="g-tile-label">图片总览</span>
-          </a>
-          <a className="g-tile" href="#/videos">
-            <span className="g-tile-ico video">
-              <IconVideo width="21" height="21" />
-            </span>
-            <span className="g-tile-label">全部视频</span>
-          </a>
-          {shortcuts.map((c) => (
-            <a key={c.id} className="g-tile" href={`#/${c.kind === 'image' ? 'images' : 'videos'}/${c.id}`}>
-              <span className="g-tile-ico cat" style={{ '--dot': colorOf(c.name) }}>
-                {c.name.slice(0, 1)}
-              </span>
-              <span className="g-tile-label">{c.name}</span>
-            </a>
-          ))}
-          <button type="button" className="g-tile" onClick={() => onUpload?.('image')}>
-            <span className="g-tile-ico add">
-              <IconPlus width="21" height="21" />
-            </span>
-            <span className="g-tile-label">上传素材</span>
-          </button>
-        </div>
-
-        {/* 底部极简热门关键词快捷筛选 */}
-        {hotTags.length > 0 && (
-          <div className="g-hot-tags" aria-label="热门关键词">
-            <span className="g-hot-label">热门关键词</span>
-            {hotTags.slice(0, 8).map((t) => (
-              <button
-                key={t.tag}
-                type="button"
-                className="kw-pill"
-                onClick={() => onTagClick?.(t.image >= t.video ? 'image' : 'video', t.tag)}
-              >
-                #{t.tag}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );
