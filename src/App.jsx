@@ -67,12 +67,12 @@ export default function App() {
   const [upload, setUpload] = useState(null); // { files: File[], kind: 'video' | 'image' }
   const [editing, setEditing] = useState(null);
   const [dragging, setDragging] = useState(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem('vh-theme-v2') || 'light');
+  const [theme, setTheme] = useState(() => localStorage.getItem('vh-theme-v3') || 'dark');
   const [lastBrowse, setLastBrowse] = useState('#/videos');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('vh-theme-v2', theme);
+    localStorage.setItem('vh-theme-v3', theme);
   }, [theme]);
 
   const refresh = useCallback(async () => {
