@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { IconMenu, IconSearch, IconUpload, IconSun, IconMoon, IconClose, Logo } from '../icons';
 
-export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, activeTab }) {
+export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, activeTab, hideSearch = false }) {
   const [val, setVal] = useState(q);
   useEffect(() => setVal(q), [q]);
 
@@ -33,34 +33,38 @@ export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, 
         </nav>
       </div>
 
-      <form className="search" onSubmit={submit}>
-        <div className="search-pill">
-          <IconSearch className="search-ico" />
-          <input
-            value={val}
-            onChange={(e) => {
-              setVal(e.target.value);
-              onSearch(e.target.value.trim(), false);
-            }}
-            placeholder="搜索视频、图片、分类、关键词或描述"
-            aria-label="搜索素材"
-          />
-          {val && (
-            <button
-              type="button"
-              className="search-clear"
-              onClick={() => {
-                setVal('');
-                onSearch('', false);
+      {hideSearch ? (
+        <div className="search-spacer" />
+      ) : (
+        <form className="search" onSubmit={submit}>
+          <div className="search-pill">
+            <IconSearch className="search-ico" />
+            <input
+              value={val}
+              onChange={(e) => {
+                setVal(e.target.value);
+                onSearch(e.target.value.trim(), false);
               }}
-              title="清除搜索"
-              aria-label="清除搜索"
-            >
-              <IconClose width="14" height="14" />
-            </button>
-          )}
-        </div>
-      </form>
+              placeholder="搜索视频、图片、分类、关键词或描述"
+              aria-label="搜索素材"
+            />
+            {val && (
+              <button
+                type="button"
+                className="search-clear"
+                onClick={() => {
+                  setVal('');
+                  onSearch('', false);
+                }}
+                title="清除搜索"
+                aria-label="清除搜索"
+              >
+                <IconClose width="14" height="14" />
+              </button>
+            )}
+          </div>
+        </form>
+      )}
 
       <div className="h-right">
         <button

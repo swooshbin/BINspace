@@ -1,26 +1,87 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import VideoCard, { PinCard } from './VideoCard';
-import MasonryGrid, { MasonrySkeleton } from './MasonryGrid';
-import { IconUpload, IconVideo, IconImage, IconArrowRight, Logo } from '../icons';
+import MasonryGrid from './MasonryGrid';
+import BinspaceLogoPlayer from '../remotion/BinspaceLogoAnim';
+import {
+  IconUpload,
+  IconVideo,
+  IconImage,
+  IconSearch,
+  IconClose,
+  IconPlus,
+  IconSparkles,
+  Logo,
+} from '../icons';
+import { colorOf } from '../utils';
 
 export default function BrandHome({
-  loading,
   items,
   categories,
   counts,
   q,
+  theme = 'light',
+  onSearch,
   clearSearch,
   onTagClick,
   onEdit,
   onDelete,
   onUpload,
 }) {
-  const catMap = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c])), [categories]);
-  const videoCats = useMemo(() => categories.filter((c) => c.kind === 'video'), [categories]);
-  const imageCats = useMemo(() => categories.filter((c) => c.kind === 'image'), [categories]);
+  const [draft, setDraft] = useState(q);
+  const [focused, setFocused] = useState(false);
+  const boxRef = useRef(null);
 
-  const videos = useMemo(() => items.filter((v) => v.media_type !== 'image'), [items]);
-  const images = useMemo(() => items.filter((v) => v.media_type === 'image'), [items]);
+  useEffect(() => setDraft(q), [q]);
+
+  useEffect(() => {
+    const close = (e) => {
+      if (!boxRef.current?.contains(e.target)) setFocused(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+
+  const catMap = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c])), [categories]);
+
+  // 统计全站热门关键词（记录最多出现于图片还是视频，以便点击精准跳转）
+  const hotTags = useMemo(() => {
+    const stats = new Map();
+    for (const v of items) {
+      const k = v.media_type === 'image' ? 'image' : 'video';
+      for (const t of v.tags || []) {
+        const cur = stats.get(t) || { tag: t, total: 0, image: 0, video: 0 };
+        cur.total++;
+        cur[k]++;
+        stats.set(t, cur);
+      }
+    }
+    return [...stats.values()].sort((a, b) => b.total - a.total);
+  }, [items]);
+
+  // Chrome 风格快捷方式：图片瀑布流 + 视频库 + 数量最多的前 5 个分类
+  const shortcuts = useMemo(() => {
+    const rankedCats = categories
+      .map((c) => ({ ...c, n: counts[c.kind]?.[c.id] || 0 }))
+      .filter((c) => c.n > 0)
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 5);
+    return rankedCats;
+  }, [categories, counts]);
+
+  // 输入联想（类似 Google 搜索即时建议）
+  const suggestions = useMemo(() => {
+    const kw = draft.trim().toLowerCase();
+    if (!kw) return { tags: [], items: [] };
+    const matchedTags = hotTags.filter((t) => t.tag.toLowerCase().includes(kw)).slice(0, 5);
+    const matchedItems = items
+      .filter((v) =>
+        `${v.title} ${v.description || ''} ${catMap[v.category_id]?.name || ''} ${(v.tags || []).join(' ')}`
+          .toLowerCase()
+          .includes(kw)
+      )
+      .slice(0, 5);
+    return { tags: matchedTags, items: matchedItems };
+  }, [draft, hotTags, items, catMap]);
 
   const searchResults = useMemo(() => {
     if (!q) return null;
@@ -32,6 +93,21 @@ export default function BrandHome({
     );
   }, [items, q, catMap]);
 
+  const submitSearch = (e) => {
+    e.preventDefault();
+    const val = draft.trim();
+    setFocused(false);
+    if (val) onSearch?.(val);
+    else clearSearch?.();
+  };
+
+  const feelingLucky = () => {
+    if (!items.length) return;
+    const pick = items[Math.floor(Math.random() * items.length)];
+    location.hash = `#/watch/${pick.id}`;
+  };
+
+  // 搜索结果页（保持类似 Google 结果页的清爽体验）
   if (searchResults) {
     const matchedVideos = searchResults.filter((v) => v.media_type !== 'image');
     const matchedImages = searchResults.filter((v) => v.media_type === 'image');
@@ -43,7 +119,7 @@ export default function BrandHome({
             <p className="muted">
               共找到 {searchResults.length} 个匹配 “{q}” 的素材 ·{' '}
               <button className="link" onClick={clearSearch}>
-                清除搜索
+                返回搜索主页
               </button>
             </p>
           </div>
@@ -100,9 +176,9 @@ export default function BrandHome({
               <Logo size={68} />
             </div>
             <h2>没有找到匹配的素材</h2>
-            <p className="muted">换个关键词试试，或返回品牌主页浏览视频与图片库。</p>
+            <p className="muted">换个关键词试试，或返回搜索主页浏览视频与图片库。</p>
             <button className="btn accent" onClick={clearSearch}>
-              返回品牌主页
+              返回搜索主页
             </button>
           </div>
         )}
@@ -110,172 +186,166 @@ export default function BrandHome({
     );
   }
 
+  const showSuggest =
+    focused && draft.trim().length > 0 && (suggestions.tags.length > 0 || suggestions.items.length > 0);
+
   return (
-    <div className="brand-home">
-      <section className="hero">
-        <div className="hero-glow" aria-hidden="true" />
-        <div className="hero-logo-box">
-          <Logo size={82} className="hero-logo" />
-        </div>
-        <h1 className="hero-title">BINspace</h1>
-        <p className="hero-desc">视频与图片素材的云端预览空间，支持 AI 内容自动分类打关键词、瀑布流总览与在线流畅播放。</p>
-        <div className="hero-actions">
-          <button className="btn accent lg" onClick={() => onUpload('video')}>
-            <IconUpload width="17" height="17" />
-            <span>上传素材</span>
-          </button>
-          <a className="btn lg" href="#/videos">
-            <IconVideo width="17" height="17" />
-            <span>进入视频类</span>
-          </a>
-          <a className="btn lg" href="#/images">
-            <IconImage width="17" height="17" />
-            <span>进入图片总览</span>
-          </a>
-        </div>
-      </section>
-
-      <section className="bento-grid" aria-label="两大素材分类入口">
-        <div className="bento-card video-bento">
-          <div className="bento-top">
-            <div className="bento-badge video">
-              <IconVideo width="20" height="20" />
-            </div>
-            <span className="bento-stat">
-              {counts.video.all || 0} 个视频 · {videoCats.length} 个分类
-            </span>
-          </div>
-          <h2>视频类</h2>
-          <p className="muted">支持多视频拖拽上传、内容关键词自动识别、悬停静音预览与在线高清播放。</p>
-          <div className="bento-tags">
-            {videoCats.slice(0, 6).map((c) => (
-              <a key={c.id} className="bento-tag" href={`#/videos/${c.id}`}>
-                {c.name} <em>{counts.video[c.id] || 0}</em>
-              </a>
-            ))}
-          </div>
-          <div className="bento-foot">
-            <a className="bento-cta" href="#/videos">
-              浏览全部视频 <IconArrowRight width="16" height="16" />
-            </a>
-            <button className="btn sm" onClick={() => onUpload('video')}>
-              <IconUpload width="14" height="14" /> 上传视频
-            </button>
-          </div>
+    <div className="g-home">
+      <div className="g-center">
+        {/* 搜索框顶部：Remotion 60fps 矢量循环动效 Logo */}
+        <div className="g-logo-stage" aria-label="BINspace 动态 Logo">
+          <BinspaceLogoPlayer dark={theme === 'dark'} />
         </div>
 
-        <div className="bento-card image-bento">
-          <div className="bento-top">
-            <div className="bento-badge image">
-              <IconImage width="20" height="20" />
-            </div>
-            <span className="bento-stat">
-              {counts.image.all || 0} 张图片 · {imageCats.length} 个分类
-            </span>
-          </div>
-          <h2>图片类</h2>
-          <p className="muted">Pinterest 风格原图比例瀑布流总览，支持关键词多维筛选、全屏放大与自动归类。</p>
-          <div className="bento-tags">
-            {imageCats.slice(0, 6).map((c) => (
-              <a key={c.id} className="bento-tag" href={`#/images/${c.id}`}>
-                {c.name} <em>{counts.image[c.id] || 0}</em>
-              </a>
-            ))}
-          </div>
-          <div className="bento-foot">
-            <a className="bento-cta" href="#/images">
-              浏览图片瀑布流 <IconArrowRight width="16" height="16" />
-            </a>
-            <button className="btn sm" onClick={() => onUpload('image')}>
-              <IconUpload width="14" height="14" /> 上传图片
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section className="showcase-sec">
-        <div className="sec-head">
-          <div>
-            <h2>最新视频</h2>
-            <p className="muted">点击卡片在线播放，点击 #关键词 快速筛选同类素材</p>
-          </div>
-          <a className="sec-more" href="#/videos">
-            查看全部 ({videos.length}) <IconArrowRight width="15" height="15" />
-          </a>
-        </div>
-        {loading ? (
-          <div className="grid">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div className="card skeleton" key={i}>
-                <div className="thumb" />
-                <div className="card-meta">
-                  <span className="avatar" />
-                  <div className="card-text">
-                    <div className="line" />
-                    <div className="line short" />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : videos.length ? (
-          <div className="grid">
-            {videos.slice(0, 4).map((v) => (
-              <VideoCard
-                key={v.id}
-                v={v}
-                category={catMap[v.category_id]}
-                onTagClick={(t) => onTagClick?.('video', t)}
-                onEdit={onEdit}
-                onDelete={onDelete}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="mini-empty">
-            <span>还没有上传视频素材</span>
-            <button className="btn sm accent" onClick={() => onUpload('video')}>
-              <IconUpload width="14" height="14" /> 上传第一个视频
-            </button>
-          </div>
-        )}
-      </section>
-
-      <section className="showcase-sec">
-        <div className="sec-head">
-          <div>
-            <h2>图片瀑布流总览</h2>
-            <p className="muted">按每张图片的真实比例无裁切排布，点击关键词快速过滤</p>
-          </div>
-          <a className="sec-more" href="#/images">
-            查看全部 ({images.length}) <IconArrowRight width="15" height="15" />
-          </a>
-        </div>
-        {loading ? (
-          <MasonrySkeleton count={10} />
-        ) : images.length ? (
-          <MasonryGrid
-            items={images.slice(0, 15)}
-            renderItem={(v) => (
-              <PinCard
-                key={v.id}
-                v={v}
-                category={catMap[v.category_id]}
-                onTagClick={(t) => onTagClick?.('image', t)}
-                onEdit={onEdit}
-                onDelete={onDelete}
-              />
+        {/* 谷歌风格胶囊搜索框 + 即时联想下拉 */}
+        <div className={`g-search-wrap ${showSuggest ? 'has-suggest' : ''}`} ref={boxRef}>
+          <form className="g-search-box" onSubmit={submitSearch} role="search">
+            <IconSearch className="g-search-ico" width="20" height="20" />
+            <input
+              type="text"
+              value={draft}
+              onFocus={() => setFocused(true)}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setFocused(false)}
+              placeholder="在 BINspace 中搜索视频、图片、分类或 #关键词"
+              aria-label="搜索素材"
+              autoComplete="off"
+            />
+            {draft && (
+              <button
+                type="button"
+                className="g-search-act"
+                onClick={() => setDraft('')}
+                title="清空输入"
+                aria-label="清空输入"
+              >
+                <IconClose width="16" height="16" />
+              </button>
             )}
-          />
-        ) : (
-          <div className="mini-empty">
-            <span>还没有上传图片素材</span>
-            <button className="btn sm accent" onClick={() => onUpload('image')}>
-              <IconUpload width="14" height="14" /> 上传第一张图片
+            <span className="g-search-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="g-search-act upload"
+              onClick={() => onUpload?.('image')}
+              title="上传图片或视频（支持 AI 自动分类与打关键词）"
+              aria-label="上传素材"
+            >
+              <IconUpload width="18" height="18" />
             </button>
+          </form>
+
+          {showSuggest && (
+            <div className="g-suggest" role="listbox">
+              {suggestions.tags.length > 0 && (
+                <div className="g-suggest-tags">
+                  {suggestions.tags.map((t) => (
+                    <button
+                      key={t.tag}
+                      type="button"
+                      className="g-suggest-tag"
+                      onClick={() => {
+                        setFocused(false);
+                        onTagClick?.(t.image >= t.video ? 'image' : 'video', t.tag);
+                      }}
+                    >
+                      <IconSparkles width="13" height="13" />
+                      <span>#{t.tag}</span>
+                      <em>{t.total}</em>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {suggestions.items.map((v) => (
+                <a
+                  key={v.id}
+                  className="g-suggest-item"
+                  href={`#/watch/${v.id}`}
+                  onClick={() => setFocused(false)}
+                >
+                  {v.thumb_url ? (
+                    <img className="g-suggest-thumb" src={v.thumb_url} alt="" />
+                  ) : (
+                    <span className="g-suggest-thumb fallback">
+                      {v.media_type === 'image' ? <IconImage width="15" height="15" /> : <IconVideo width="15" height="15" />}
+                    </span>
+                  )}
+                  <span className="g-suggest-meta">
+                    <b>{v.title}</b>
+                    <small>
+                      {catMap[v.category_id]?.name || '未分类'}
+                      {v.tags?.length ? ` · ${v.tags.slice(0, 3).map((x) => `#${x}`).join(' ')}` : ''}
+                    </small>
+                  </span>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 谷歌风格双动作按钮 */}
+        <div className="g-actions">
+          <button
+            type="button"
+            className="g-btn"
+            onClick={() => (draft.trim() ? onSearch?.(draft.trim()) : (location.hash = '#/images'))}
+          >
+            {draft.trim() ? 'BINspace 搜索' : `图片瀑布流 (${counts.image.all || 0})`}
+          </button>
+          <a className="g-btn" href="#/videos">
+            视频素材库 ({counts.video.all || 0})
+          </a>
+          <button type="button" className="g-btn" onClick={feelingLucky} disabled={!items.length}>
+            手气不错
+          </button>
+        </div>
+
+        {/* Chrome 新标签页风格圆形快捷方式 */}
+        <div className="g-shortcuts" aria-label="快捷入口">
+          <a className="g-tile" href="#/images">
+            <span className="g-tile-ico image">
+              <IconImage width="21" height="21" />
+            </span>
+            <span className="g-tile-label">图片总览</span>
+          </a>
+          <a className="g-tile" href="#/videos">
+            <span className="g-tile-ico video">
+              <IconVideo width="21" height="21" />
+            </span>
+            <span className="g-tile-label">全部视频</span>
+          </a>
+          {shortcuts.map((c) => (
+            <a key={c.id} className="g-tile" href={`#/${c.kind === 'image' ? 'images' : 'videos'}/${c.id}`}>
+              <span className="g-tile-ico cat" style={{ '--dot': colorOf(c.name) }}>
+                {c.name.slice(0, 1)}
+              </span>
+              <span className="g-tile-label">{c.name}</span>
+            </a>
+          ))}
+          <button type="button" className="g-tile" onClick={() => onUpload?.('image')}>
+            <span className="g-tile-ico add">
+              <IconPlus width="21" height="21" />
+            </span>
+            <span className="g-tile-label">上传素材</span>
+          </button>
+        </div>
+
+        {/* 底部极简热门关键词快捷筛选 */}
+        {hotTags.length > 0 && (
+          <div className="g-hot-tags" aria-label="热门关键词">
+            <span className="g-hot-label">热门关键词</span>
+            {hotTags.slice(0, 8).map((t) => (
+              <button
+                key={t.tag}
+                type="button"
+                className="kw-pill"
+                onClick={() => onTagClick?.(t.image >= t.video ? 'image' : 'video', t.tag)}
+              >
+                #{t.tag}
+              </button>
+            ))}
           </div>
         )}
-      </section>
+      </div>
     </div>
   );
 }

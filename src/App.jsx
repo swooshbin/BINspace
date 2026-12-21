@@ -305,6 +305,7 @@ export default function App() {
         theme={theme}
         onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         activeTab={activeTab}
+        hideSearch={resolvedRoute.page === 'brand' && !q}
       />
       <Sidebar
         mode={sidebarMode}
@@ -334,6 +335,8 @@ export default function App() {
             categories={categories}
             counts={counts}
             q={q}
+            theme={theme}
+            onSearch={(val) => onSearch(val, true)}
             clearSearch={() => setQ('')}
             onTagClick={jumpToTag}
             onEdit={setEditing}
