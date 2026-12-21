@@ -145,12 +145,10 @@ export default function Sidebar({
   onClose,
   categories,
   counts,
-  favorites = [],
   activePage,
   activeKind,
   activeCat,
   activeFavFilter = 'all',
-  activeWatchId = null,
   actions,
   isCloud,
 }) {
@@ -228,15 +226,10 @@ export default function Sidebar({
         </a>
       </div>
 
-      {/* 左侧收藏栏：一键查看全部收藏，并直接列出所有已收藏的素材 */}
+      {/* 左侧收藏栏：简洁入口，点击查看全部收藏 */}
       <div className="sb-section sb-fav-section">
         <div className="sb-title">
           <span>收藏栏</span>
-          {favCounts.all > 0 && (
-            <a className="sb-title-link" href="#/favorites">
-              全部
-            </a>
-          )}
         </div>
         <div className="sb-list">
           <a
@@ -253,48 +246,6 @@ export default function Sidebar({
             <span className="sb-count">{favCounts.all || 0}</span>
           </a>
         </div>
-
-        {favorites.length > 0 ? (
-          <div className="sb-fav-list" aria-label="已收藏素材列表">
-            {favorites.map((v) => (
-              <a
-                key={v.id}
-                className={`sb-fav-item ${activeWatchId === v.id ? 'active' : ''}`}
-                href={`#/watch/${v.id}`}
-                title={v.title}
-              >
-                <span className="sb-fav-thumb">
-                  {v.thumb_url ? (
-                    <img src={v.thumb_url} alt="" loading="lazy" />
-                  ) : v.media_type === 'image' ? (
-                    <IconImage width="14" height="14" />
-                  ) : (
-                    <IconVideo width="14" height="14" />
-                  )}
-                </span>
-                <span className="sb-fav-meta">
-                  <span className="sb-fav-name">{v.title}</span>
-                  <span className="sb-fav-sub">{v.media_type === 'image' ? '图片' : '视频'}</span>
-                </span>
-                <button
-                  type="button"
-                  className="sb-fav-remove"
-                  title="取消收藏"
-                  aria-label={`取消收藏 ${v.title}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    actions.toggleFavorite?.(v);
-                  }}
-                >
-                  <IconStar filled width="13" height="13" />
-                </button>
-              </a>
-            ))}
-          </div>
-        ) : (
-          <p className="sb-fav-empty">点击任意素材的星标即可收藏</p>
-        )}
       </div>
 
       <MediaGroup

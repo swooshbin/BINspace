@@ -2360,109 +2360,11 @@ select:focus {
   margin-bottom: 4px;
 }
 
-/* Sidebar Favorites Bar */
-.sb-title-link {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--accent);
-  padding: 2px 6px;
-  border-radius: 6px;
-  transition: background-color 0.15s ease;
-}
-.sb-title-link:hover { background: var(--surface); }
-
-.sb-fav-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-top: 6px;
-  max-height: 268px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-.sb-fav-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 5px 7px;
-  border-radius: 10px;
-  transition: background-color 0.15s ease;
-}
-.sb-fav-item:hover { background: var(--surface); }
-.sb-fav-item.active {
-  background: var(--surface-hover);
-}
-.sb-fav-thumb {
-  width: 38px;
-  height: 28px;
-  border-radius: 6px;
-  overflow: hidden;
-  flex: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  display: grid;
-  place-items: center;
-  color: var(--fg3);
-}
-.sb-fav-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.sb-fav-meta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.sb-fav-name {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.3;
-}
-.sb-fav-sub {
-  font-size: 11px;
-  color: var(--fg3);
-  line-height: 1.2;
-}
-.sb-fav-remove {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  color: #ffbb00;
-  opacity: 0;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
-}
-.sb-fav-item:hover .sb-fav-remove,
-.sb-fav-item:focus-within .sb-fav-remove {
-  opacity: 0.9;
-}
-.sb-fav-remove:hover {
-  opacity: 1;
-  background: var(--surface-hover);
-}
-.sb-fav-empty {
-  margin: 4px 10px 2px;
-  font-size: 11.5px;
-  color: var(--fg3);
-  line-height: 1.45;
-}
-
 @media (hover: none) {
   .pin-menu-anchor .more,
   .pin-menu-inline .more,
   .fav-btn { opacity: 0.9; }
   .pin-cat { opacity: 0.92; transform: none; }
-  .sb-fav-remove { opacity: 0.85; }
 }
 
 /* ---------------- Responsive ---------------- */

@@ -199,14 +199,6 @@ export default function App() {
     return out;
   }, [items, categories]);
 
-  const favorites = useMemo(
-    () =>
-      items
-        .filter((v) => Boolean(v.is_favorite))
-        .sort((a, b) => (b.favorited_at || b.created_at).localeCompare(a.favorited_at || a.created_at)),
-    [items]
-  );
-
   const actions = {
     async addCategory(name, kind = 'video') {
       name = name.trim();
@@ -368,12 +360,10 @@ export default function App() {
         onClose={() => setDrawer(false)}
         categories={categories}
         counts={counts}
-        favorites={favorites}
         activePage={resolvedRoute.page}
         activeKind={activeKind}
         activeCat={activeCat}
         activeFavFilter={resolvedRoute.filter || 'all'}
-        activeWatchId={isWatch ? resolvedRoute.id : null}
         actions={actions}
         isCloud={isCloud}
       />
