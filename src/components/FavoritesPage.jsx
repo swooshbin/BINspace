@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import VideoCard, { PinCard } from './VideoCard';
+import VideoCard, { PinCard, PromptCard } from './VideoCard';
 import MasonryGrid from './MasonryGrid';
-import { IconImage, IconStar, IconVideo } from '../icons';
+import { IconDoc, IconImage, IconStar, IconVideo } from '../icons';
+import { mediaKindOf } from '../utils';
 
 const FAV_SORTS = {
   fav: ['最近收藏', (a, b) => (b.favorited_at || b.created_at).localeCompare(a.favorited_at || a.created_at)],
@@ -11,7 +12,7 @@ const FAV_SORTS = {
 };
 
 export default function FavoritesPage({
-  filter = 'all', // all | image | video
+  filter = 'all', // all | image | video | prompt
   loading,
   items,
   categories,
@@ -21,6 +22,7 @@ export default function FavoritesPage({
   q,
   clearSearch,
   onToggleFav,
+  onQuickLook,
   onEdit,
   onDelete,
 }) {
@@ -31,8 +33,7 @@ export default function FavoritesPage({
 
   const baseList = useMemo(() => {
     let l = items.filter((v) => Boolean(v.is_favorite));
-    if (filter === 'image') l = l.filter((v) => v.media_type === 'image');
-    else if (filter === 'video') l = l.filter((v) => v.media_type !== 'image');
+    if (filter !== 'all') l = l.filter((v) => mediaKindOf(v) === filter);
     if (q) {
       const k = q.toLowerCase();
       l = l.filter((v) =>
@@ -72,8 +73,10 @@ export default function FavoritesPage({
     return [...l].sort((FAV_SORTS[sort] || FAV_SORTS.fav)[1]);
   }, [baseList, activeTags, sort]);
 
-  const favVideos = useMemo(() => list.filter((v) => v.media_type !== 'image'), [list]);
-  const favImages = useMemo(() => list.filter((v) => v.media_type === 'image'), [list]);
+  const favVideos = useMemo(() => list.filter((v) => mediaKindOf(v) === 'video'), [list]);
+  const favImages = useMemo(() => list.filter((v) => mediaKindOf(v) === 'image'), [list]);
+  const favPrompts = useMemo(() => list.filter((v) => mediaKindOf(v) === 'prompt'), [list]);
+  const multiFav = [favVideos.length > 0, favImages.length > 0, favPrompts.length > 0].filter(Boolean).length > 1;
 
   const toggleTag = (tag) => {
     const next = activeTags.includes(tag) ? activeTags.filter((t) => t !== tag) : [...activeTags, tag];
@@ -81,11 +84,12 @@ export default function FavoritesPage({
   };
   const clearTags = () => onChangeTags?.([]);
 
-  const favCounts = counts.fav || { all: 0, image: 0, video: 0 };
+  const favCounts = counts.fav || { all: 0, image: 0, video: 0, prompt: 0 };
   const chips = [
     { id: 'all', name: '全部收藏', href: '#/favorites', n: favCounts.all },
     { id: 'image', name: '收藏图片', href: '#/favorites/image', n: favCounts.image },
     { id: 'video', name: '收藏视频', href: '#/favorites/video', n: favCounts.video },
+    { id: 'prompt', name: '收藏提示词', href: '#/favorites/prompt', n: favCounts.prompt },
   ];
 
   const hasFilter = Boolean(q || activeTags.length);
@@ -111,7 +115,9 @@ export default function FavoritesPage({
             <span className="fav-head-badge">
               <IconStar filled width="20" height="20" />
             </span>
-            <span>{filter === 'image' ? '收藏图片' : filter === 'video' ? '收藏视频' : '我的收藏'}</span>
+            <span>
+              {filter === 'image' ? '收藏图片' : filter === 'video' ? '收藏视频' : filter === 'prompt' ? '收藏提示词' : '我的收藏'}
+            </span>
           </h1>
           <p className="muted">
             共 {list.length} 个收藏素材
@@ -184,9 +190,33 @@ export default function FavoritesPage({
         </div>
       ) : list.length ? (
         <div className="search-sections">
+          {favPrompts.length > 0 && (
+            <section className="showcase-sec">
+              {multiFav && (
+                <div className="sec-head">
+                  <h2>收藏提示词 ({favPrompts.length})</h2>
+                </div>
+              )}
+              <div className="prompt-grid">
+                {favPrompts.map((v) => (
+                  <PromptCard
+                    key={v.id}
+                    v={v}
+                    category={catMap[v.category_id]}
+                    activeTags={activeTags}
+                    onTagClick={toggleTag}
+                    onToggleFav={onToggleFav}
+                    onQuickLook={onQuickLook}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
           {favVideos.length > 0 && (
             <section className="showcase-sec">
-              {favImages.length > 0 && (
+              {multiFav && (
                 <div className="sec-head">
                   <h2>收藏视频 ({favVideos.length})</h2>
                 </div>
@@ -209,7 +239,7 @@ export default function FavoritesPage({
           )}
           {favImages.length > 0 && (
             <section className="showcase-sec">
-              {favVideos.length > 0 && (
+              {multiFav && (
                 <div className="sec-head">
                   <h2>收藏图片 ({favImages.length})</h2>
                 </div>
@@ -263,6 +293,9 @@ export default function FavoritesPage({
               </a>
               <a className="btn" href="#/videos">
                 <IconVideo width="16" height="16" /> 浏览视频库
+              </a>
+              <a className="btn" href="#/prompts">
+                <IconDoc width="16" height="16" /> 浏览提示词
               </a>
             </div>
           )}

@@ -10,15 +10,16 @@ import {
   IconCloud,
   IconStar,
   IconInbox,
+  IconDoc,
   Logo,
   IconMenu,
 } from '../icons';
-import { colorOf } from '../utils';
+import { colorOf, kindBaseHash } from '../utils';
 
 function CatRow({ c, kind, count, active, actions }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(c.name);
-  const base = kind === 'image' ? '#/images' : '#/videos';
+  const base = kindBaseHash(kind);
 
   if (editing)
     return (
@@ -69,8 +70,9 @@ function CatRow({ c, kind, count, active, actions }) {
 function MediaGroup({ kind, title, icon, categories, counts, activeKind, activeCat, actions }) {
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
-  const base = kind === 'image' ? '#/images' : '#/videos';
-  const allLabel = kind === 'image' ? '全部图片' : '全部视频';
+  const base = kindBaseHash(kind);
+  const allLabel = kind === 'image' ? '全部图片' : kind === 'prompt' ? '全部提示词' : '全部视频';
+  const safeCounts = counts || { all: 0, none: 0 };
   const isAll = activeKind === kind && activeCat === 'all';
   const isNone = activeKind === kind && activeCat === 'none';
 
@@ -98,13 +100,13 @@ function MediaGroup({ kind, title, icon, categories, counts, activeKind, activeC
         <a className={`sb-item ${isAll ? 'active' : ''}`} href={base}>
           {icon}
           <span className="sb-label">{allLabel}</span>
-          <span className="sb-count">{counts.all || 0}</span>
+          <span className="sb-count">{safeCounts.all || 0}</span>
         </a>
-        {counts.none > 0 && (
+        {safeCounts.none > 0 && (
           <a className={`sb-item ${isNone ? 'active' : ''}`} href={`${base}/none`}>
             <IconFolder width="17" height="17" />
             <span className="sb-label">未分类</span>
-            <span className="sb-count">{counts.none}</span>
+            <span className="sb-count">{safeCounts.none}</span>
           </a>
         )}
         {categories.map((c) => (
@@ -112,7 +114,7 @@ function MediaGroup({ kind, title, icon, categories, counts, activeKind, activeC
             key={c.id}
             c={c}
             kind={kind}
-            count={counts[c.id]}
+            count={safeCounts[c.id]}
             active={activeKind === kind && activeCat === c.id}
             actions={actions}
           />
@@ -155,8 +157,9 @@ export default function Sidebar({
 }) {
   const videoCats = categories.filter((c) => c.kind === 'video');
   const imageCats = categories.filter((c) => c.kind === 'image');
-  const favCounts = counts.fav || { all: 0, image: 0, video: 0 };
-  const draftCounts = counts.draft || { all: 0, image: 0, video: 0 };
+  const promptCats = categories.filter((c) => c.kind === 'prompt');
+  const favCounts = counts.fav || { all: 0, image: 0, video: 0, prompt: 0 };
+  const draftCounts = counts.draft || { all: 0, image: 0, video: 0, prompt: 0 };
 
   if (mode === 'mini')
     return (
@@ -190,6 +193,14 @@ export default function Sidebar({
           <span>图片类</span>
         </a>
         <a
+          className={`rail-item ${activePage === 'browse' && activeKind === 'prompt' ? 'active' : ''}`}
+          href="#/prompts"
+          title="提示词"
+        >
+          <IconDoc />
+          <span>提示词</span>
+        </a>
+        <a
           className={`rail-item ${activePage === 'drafts' ? 'active' : ''}`}
           href="#/drafts"
           title={`草稿箱 (${draftCounts.all || 0})`}
@@ -198,11 +209,11 @@ export default function Sidebar({
           <span>草稿箱</span>
         </a>
         <div className="rail-cats">
-          {(activeKind === 'image' ? imageCats : videoCats).map((c) => (
+          {(activeKind === 'image' ? imageCats : activeKind === 'prompt' ? promptCats : videoCats).map((c) => (
             <a
               key={c.id}
               className={`rail-item ${activePage === 'browse' && activeCat === c.id ? 'active' : ''}`}
-              href={`#/${c.kind === 'image' ? 'images' : 'videos'}/${c.id}`}
+              href={`${kindBaseHash(c.kind)}/${c.id}`}
               title={`${c.name} (${counts[c.kind]?.[c.id] || 0})`}
             >
               <span className="cat-dot lg" style={{ '--dot': colorOf(c.name) }}>
@@ -280,6 +291,17 @@ export default function Sidebar({
         actions={actions}
       />
 
+      <MediaGroup
+        kind="prompt"
+        title="提示词"
+        icon={<IconDoc width="18" height="18" />}
+        categories={promptCats}
+        counts={counts.prompt}
+        activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
+        activeCat={activeCat}
+        actions={actions}
+      />
+
       {/* 底部草稿箱：只显示数量，不展开条目 */}
       <div className="sb-section">
         <div className="sb-list">
@@ -302,7 +324,7 @@ export default function Sidebar({
             '当前为本地浏览器存储'
           )}
         </div>
-        <p>拖拽视频或图片到窗口即可上传</p>
+        <p>拖拽视频、图片或文本文档到窗口即可上传</p>
       </div>
     </nav>
   );

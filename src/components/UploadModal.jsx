@@ -1,13 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { store, MAX_UPLOAD_MB, isCloud } from '../store';
-import { probeMedia, isImageFile, stripExt, fmtSize, fmtDuration } from '../utils';
+import {
+  probeMedia,
+  isImageFile,
+  isVideoFile,
+  isDocumentFile,
+  stripExt,
+  fmtSize,
+  fmtDuration,
+  kindLabel,
+} from '../utils';
+import { DOC_ACCEPT_ATTR, getFileExt } from '../docParser';
 import { autoTag, autoTagEnabled, setAutoTagEnabled, getAutoTagStatus, onAutoTagStatus } from '../autotag';
-import { IconClose, IconUpload, IconPlay, IconImage, IconSparkles } from '../icons';
+import { IconClose, IconUpload, IconPlay, IconImage, IconSparkles, IconDoc, IconEye } from '../icons';
 import { useToast } from './Toast';
 import CategorySelect from './CategorySelect';
 import TagInput from './TagInput';
+import AppleDocViewer from './AppleDocViewer';
 
 let seq = 0;
+
+function detectUploadKind(file, fallbackKind = 'video') {
+  if (isImageFile(file)) return 'image';
+  if (isVideoFile(file)) return 'video';
+  if (isDocumentFile(file) || fallbackKind === 'prompt') return 'prompt';
+  return fallbackKind;
+}
 
 export default function UploadModal({
   initialFiles,
@@ -20,12 +38,13 @@ export default function UploadModal({
 }) {
   const toast = useToast();
   const inferredKind = useMemo(() => {
-    if (initialFiles?.length) return isImageFile(initialFiles[0]) ? 'image' : 'video';
-    return initialKind === 'image' ? 'image' : 'video';
+    if (initialFiles?.length) return detectUploadKind(initialFiles[0], initialKind);
+    return initialKind === 'image' || initialKind === 'prompt' ? initialKind : 'video';
   }, [initialFiles, initialKind]);
 
   const [kind, setKind] = useState(inferredKind);
   const [items, setItems] = useState([]);
+  const [previewKey, setPreviewKey] = useState(null);
   const kindCats = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
   const [catId, setCatId] = useState(() =>
     defaultCat && categories.some((c) => c.id === defaultCat && c.kind === inferredKind) ? defaultCat : ''
@@ -49,9 +68,10 @@ export default function UploadModal({
   useEffect(() => onAutoTagStatus(setAiStatus), []);
 
   const isImg = kind === 'image';
-  const noun = isImg ? '图片' : '视频';
+  const isDoc = kind === 'prompt';
+  const noun = kindLabel(kind);
 
-  // 切换视频/图片大类时，若已选分类不属于新大类则重置
+  // 切换大类时，若已选分类不属于新大类则重置
   useEffect(() => {
     if (catId && !kindCats.some((c) => c.id === catId)) setCatId('');
   }, [kind, kindCats, catId]);
@@ -85,12 +105,14 @@ export default function UploadModal({
     );
   };
 
-  const addFiles = (files) => {
+  const addFiles = (files, forceTabKind = '') => {
     for (const file of files) {
       if (added.current.has(file)) continue;
       added.current.add(file);
       const key = ++seq;
-      const fileKind = isImageFile(file) ? 'image' : 'video';
+      const fileKind = forceTabKind === 'prompt' && !isImageFile(file) && !isVideoFile(file)
+        ? 'prompt'
+        : detectUploadKind(file, kind);
       const tooBig = file.size > MAX_UPLOAD_MB * 1024 * 1024;
       const presetCat =
         fileKind === kind && catId
@@ -104,12 +126,12 @@ export default function UploadModal({
           key,
           file,
           mediaType: fileKind,
-          title: stripExt(file.name),
+          title: stripExt(file.name) || file.name,
           categoryId: presetCat,
           catManual: Boolean(presetCat),
           tags: [],
           tagsManual: false,
-          tagState: 'idle', // idle | tagging | done | error
+          tagState: fileKind === 'prompt' ? 'done' : 'idle', // idle | tagging | done | error
           tagError: '',
           status: tooBig ? 'error' : 'probing',
           error: tooBig ? `超过单文件 ${MAX_UPLOAD_MB}MB 上限` : '',
@@ -117,14 +139,31 @@ export default function UploadModal({
         },
       ]);
       if (!tooBig) {
-        probeMedia(file).then((meta) => {
-          const thumb = meta.thumbBlob
-            ? URL.createObjectURL(meta.thumbBlob)
-            : fileKind === 'image'
-            ? URL.createObjectURL(file)
-            : null;
-          patch(key, { meta, thumb, status: 'ready' });
-        });
+        probeMedia(file, fileKind)
+          .then((meta) => {
+            if (!mountedRef.current) return;
+            const thumb = meta.thumbBlob
+              ? URL.createObjectURL(meta.thumbBlob)
+              : fileKind === 'image'
+              ? URL.createObjectURL(file)
+              : null;
+            patch(key, (cur) => ({
+              meta,
+              thumb,
+              status: 'ready',
+              tags:
+                fileKind === 'prompt' && !cur.tagsManual && meta.parsedDoc?.tags?.length
+                  ? meta.parsedDoc.tags
+                  : cur.tags,
+            }));
+            if (fileKind === 'prompt') {
+              setPreviewKey((prev) => prev || key);
+            }
+          })
+          .catch((e) => {
+            if (!mountedRef.current) return;
+            patch(key, { status: 'error', error: e?.message || '文档解析失败' });
+          });
       }
     }
   };
@@ -133,11 +172,12 @@ export default function UploadModal({
     addFiles(initialFiles || []);
   }, [initialFiles]);
 
-  // 串行执行 CLIP 自动识别队列（每次处理 1 个文件，避免阻塞界面，也不阻断手动上传）
+  // 串行执行 CLIP 自动识别队列（仅对图片与视频生效；提示词文档在 probeDocument 时已完成毫秒级本地关键词提取）
   useEffect(() => {
     if (!aiOn || taggingRef.current) return;
     const next = items.find(
       (it) =>
+        it.mediaType !== 'prompt' &&
         it.status === 'ready' &&
         it.tagState === 'idle' &&
         (it.meta?.thumbBlob || it.mediaType === 'image')
@@ -179,6 +219,14 @@ export default function UploadModal({
     return () => window.removeEventListener('keydown', esc);
   }, [busy, onClose]);
 
+  const docItems = useMemo(() => items.filter((it) => it.mediaType === 'prompt' && it.meta?.parsedDoc), [items]);
+  const activePreviewItem = useMemo(() => {
+    if (!docItems.length) return null;
+    return docItems.find((it) => it.key === previewKey) || docItems[0];
+  }, [docItems, previewKey]);
+
+  const hasLiveDocPreview = Boolean(activePreviewItem?.meta?.parsedDoc);
+
   const ready = items.filter((i) => i.status === 'ready');
   const taggingCount = items.filter((i) => i.tagState === 'tagging').length;
   const allDone = items.length > 0 && items.every((i) => i.status === 'done' || i.status === 'error');
@@ -190,14 +238,17 @@ export default function UploadModal({
     for (const it of ready) {
       patch(it.key, { status: 'uploading', progress: 0 });
       const effectiveCat = it.categoryId || (it.mediaType === kind ? catId || null : null);
+      const effectiveDesc =
+        desc.trim() || (it.mediaType === 'prompt' ? it.meta?.parsedDoc?.excerpt || '' : '');
       try {
         await store.uploadVideo(
           {
             file: it.file,
             thumbBlob: it.meta?.thumbBlob,
+            parsedDoc: it.meta?.parsedDoc,
             media_type: it.mediaType,
-            title: it.title.trim() || stripExt(it.file.name),
-            description: desc.trim(),
+            title: it.title.trim() || stripExt(it.file.name) || it.file.name,
+            description: effectiveDesc,
             category_id: effectiveCat,
             tags: it.tags || [],
             is_draft: true,
@@ -218,15 +269,24 @@ export default function UploadModal({
     if (ok) toast(`已上传 ${ok} 个素材到草稿箱，等待管理员审核`);
   };
 
+  const previewCatName = activePreviewItem
+    ? categories.find((c) => c.id === activePreviewItem.categoryId)?.name || '提示词'
+    : '提示词';
+
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal upload-modal" role="dialog" aria-modal="true" aria-label="上传素材">
+      <div
+        className={`modal upload-modal ${hasLiveDocPreview ? 'with-doc-preview' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="上传素材"
+      >
         <div className="modal-head">
           <h2>上传素材</h2>
           <div className="segmented" role="tablist">
             <button
               type="button"
-              className={!isImg ? 'active' : ''}
+              className={kind === 'video' ? 'active' : ''}
               disabled={busy}
               onClick={() => setKind('video')}
             >
@@ -234,11 +294,19 @@ export default function UploadModal({
             </button>
             <button
               type="button"
-              className={isImg ? 'active' : ''}
+              className={kind === 'image' ? 'active' : ''}
               disabled={busy}
               onClick={() => setKind('image')}
             >
               图片类
+            </button>
+            <button
+              type="button"
+              className={kind === 'prompt' ? 'active' : ''}
+              disabled={busy}
+              onClick={() => setKind('prompt')}
+            >
+              提示词
             </button>
           </div>
           <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="关闭">
@@ -246,188 +314,262 @@ export default function UploadModal({
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className="dropzone" onClick={() => inputRef.current.click()} onDragOver={(e) => e.preventDefault()}>
-            <div className="dz-icon">
-              <IconUpload />
-            </div>
-            <b>点击选择或拖拽{noun}文件到此处</b>
-            <span className="muted">
-              {isImg
-                ? `支持 PNG / JPG / WebP / GIF / SVG，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`
-                : `支持 MP4 / WebM / MOV 等，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`}
-            </span>
-            <input
-              ref={inputRef}
-              type="file"
-              accept={isImg ? 'image/*' : 'video/*,.mkv,.mov,.m4v'}
-              multiple
-              hidden
-              onChange={(e) => {
-                addFiles([...e.target.files]);
-                e.target.value = '';
+        <div className={`upload-workspace ${hasLiveDocPreview ? 'split' : ''}`}>
+          <div className="modal-body">
+            <div
+              className="dropzone"
+              onClick={() => inputRef.current.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.dataTransfer?.files?.length) {
+                  addFiles([...e.dataTransfer.files], kind);
+                }
               }}
-            />
-          </div>
-
-          <div className="ai-bar">
-            <label className="ai-toggle-label">
-              <span className="ai-title">
-                <IconSparkles width="15" height="15" />
-                <span>自动按内容分类并生成关键词</span>
-              </span>
-              <span className="toggle">
-                <input type="checkbox" checked={aiOn} disabled={busy} onChange={(e) => toggleAi(e.target.checked)} />
-                <i />
-              </span>
-            </label>
-            <div className="ai-sub">
-              {aiOn ? (
-                aiStatus.state === 'loading' ? (
-                  <span className="ai-pill loading">
-                    正在加载本地 CLIP 视觉模型 {Math.round((aiStatus.progress || 0) * 100)}%（首次约 90MB，之后缓存）
-                  </span>
-                ) : aiStatus.state === 'ready' ? (
-                  <span className="ai-pill ready">CLIP 模型已就绪 · 免费本地识别，不消耗 API</span>
-                ) : aiStatus.state === 'error' ? (
-                  <span className="ai-pill err">模型加载失败（可手动填写关键词或直接上传）</span>
-                ) : (
-                  <span>浏览器端 CLIP 零样本识别（首次使用自动下载约 90MB 模型并缓存，无需 API Key）</span>
-                )
-              ) : (
-                <span>已关闭自动识别，可下方手动选择分类与关键词</span>
-              )}
-            </div>
-          </div>
-
-          <div className="upload-draft-note">
-            新上传的素材将进入「草稿箱」，所有人均可预览，管理员审核通过后显示在视频或图片栏。
-          </div>
-
-          {items.length > 0 && (
-            <>
-              <div className="form-row">
-                <label>
-                  批量指定{noun}分类（留空则自动匹配）
-                  <CategorySelect
-                    value={catId}
-                    onChange={handleBatchCatChange}
-                    categories={kindCats}
-                    onAddCategory={(name) => onAddCategory(name, kind)}
-                    disabled={busy}
-                  />
-                </label>
-                <label className="grow">
-                  描述（可选，应用到本次所有素材）
-                  <input
-                    value={desc}
-                    onChange={(e) => setDesc(e.target.value)}
-                    placeholder={isImg ? '例如：参考图、概念设定、灵感收集' : '例如：4K 航拍，适合片头'}
-                    disabled={busy}
-                  />
-                </label>
+            >
+              <div className="dz-icon">
+                {isDoc ? <IconDoc /> : <IconUpload />}
               </div>
+              <b>{isDoc ? '点击选择或拖拽任意文本文档到此处（支持本地实时预览）' : `点击选择或拖拽${noun}文件到此处`}</b>
+              <span className="muted">
+                {isDoc
+                  ? `支持 MD / TXT / DOCX / PDF / RTF / JSON / CSV / YAML / 代码等全部文本文档 · 单文件不超过 ${MAX_UPLOAD_MB}MB`
+                  : isImg
+                  ? `支持 PNG / JPG / WebP / GIF / SVG，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`
+                  : `支持 MP4 / WebM / MOV 等，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`}
+              </span>
+              <input
+                ref={inputRef}
+                type="file"
+                accept={isDoc ? DOC_ACCEPT_ATTR : isImg ? 'image/*' : 'video/*,.mkv,.mov,.m4v'}
+                multiple
+                hidden
+                onChange={(e) => {
+                  addFiles([...e.target.files], kind);
+                  e.target.value = '';
+                }}
+              />
+            </div>
 
-              <ul className="up-list">
-                {items.map((it) => {
-                  const itemCats = categories.filter((c) => c.kind === it.mediaType);
-                  return (
-                    <li key={it.key} className={`up-item ${it.status}`}>
-                      <div className="up-thumb">
-                        {it.thumb ? (
-                          <img src={it.thumb} alt="" />
-                        ) : it.mediaType === 'image' ? (
-                          <IconImage />
-                        ) : (
-                          <IconPlay />
-                        )}
-                        {it.mediaType === 'video' && it.meta?.duration > 0 && (
-                          <span className="duration">{fmtDuration(it.meta.duration)}</span>
-                        )}
-                        {it.mediaType === 'image' && <span className="duration">图片</span>}
-                      </div>
-                      <div className="up-info">
-                        <div className="up-top-row">
-                          <input
-                            value={it.title}
-                            onChange={(e) => patch(it.key, { title: e.target.value })}
-                            disabled={busy || it.status === 'done'}
-                            placeholder="素材标题"
-                          />
-                          <select
-                            className="up-cat-select"
-                            value={it.categoryId}
-                            disabled={busy || it.status === 'done'}
-                            aria-label="单文件分类"
-                            onChange={(e) => patch(it.key, { categoryId: e.target.value, catManual: true })}
-                          >
-                            <option value="">未分类</option>
-                            {itemCats.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+            {!isDoc && (
+              <div className="ai-bar">
+                <label className="ai-toggle-label">
+                  <span className="ai-title">
+                    <IconSparkles width="15" height="15" />
+                    <span>自动按内容分类并生成关键词</span>
+                  </span>
+                  <span className="toggle">
+                    <input type="checkbox" checked={aiOn} disabled={busy} onChange={(e) => toggleAi(e.target.checked)} />
+                    <i />
+                  </span>
+                </label>
+                <div className="ai-sub">
+                  {aiOn ? (
+                    aiStatus.state === 'loading' ? (
+                      <span className="ai-pill loading">
+                        正在加载本地 CLIP 视觉模型 {Math.round((aiStatus.progress || 0) * 100)}%（首次约 90MB，之后缓存）
+                      </span>
+                    ) : aiStatus.state === 'ready' ? (
+                      <span className="ai-pill ready">CLIP 模型已就绪 · 免费本地识别，不消耗 API</span>
+                    ) : aiStatus.state === 'error' ? (
+                      <span className="ai-pill err">模型加载失败（可手动填写关键词或直接上传）</span>
+                    ) : (
+                      <span>浏览器端 CLIP 零样本识别（首次使用自动下载约 90MB 模型并缓存，无需 API Key）</span>
+                    )
+                  ) : (
+                    <span>已关闭自动识别，可下方手动选择分类与关键词</span>
+                  )}
+                </div>
+              </div>
+            )}
 
-                        <TagInput
-                          compact
-                          value={it.tags}
-                          disabled={busy || it.status === 'done'}
-                          placeholder={it.tagState === 'tagging' ? 'AI 识别关键词中…' : '添加关键词（回车确认）'}
-                          onChange={(next) => patch(it.key, { tags: next, tagsManual: true })}
-                        />
+            <div className="upload-draft-note">
+              {isDoc
+                ? '文档已在本地即时解析预览（UTF-8 / GBK 自动识别，零乱码）；上传后进入「草稿箱」，管理员审核通过后显示在提示词栏。'
+                : '新上传的素材将进入「草稿箱」，所有人均可预览，管理员审核通过后显示在视频/图片/提示词栏。'}
+            </div>
 
-                        <div className="up-sub">
-                          <span>{fmtSize(it.file.size)}</span>
-                          {it.meta?.width ? (
-                            <span>
-                              {it.meta.width}×{it.meta.height}
-                            </span>
-                          ) : null}
-                          {it.tagState === 'tagging' && <span className="st ai">✨ AI 识别中…</span>}
-                          {it.tagState === 'done' && it.tags.length > 0 && (
-                            <span className="st ai-done">✨ 已自动匹配</span>
+            {items.length > 0 && (
+              <>
+                <div className="form-row">
+                  <label>
+                    批量指定{noun}分类（留空则自动匹配）
+                    <CategorySelect
+                      value={catId}
+                      onChange={handleBatchCatChange}
+                      categories={kindCats}
+                      onAddCategory={(name) => onAddCategory(name, kind)}
+                      disabled={busy}
+                    />
+                  </label>
+                  <label className="grow">
+                    描述（可选{isDoc ? '，留空将自动提取文档摘要' : '，应用到本次所有素材'}）
+                    <input
+                      value={desc}
+                      onChange={(e) => setDesc(e.target.value)}
+                      placeholder={
+                        isDoc
+                          ? '例如：Midjourney 运动视觉主提示词模板（留空自动提取首段）'
+                          : isImg
+                          ? '例如：参考图、概念设定、灵感收集'
+                          : '例如：4K 航拍，适合片头'
+                      }
+                      disabled={busy}
+                    />
+                  </label>
+                </div>
+
+                <ul className="up-list">
+                  {items.map((it) => {
+                    const itemCats = categories.filter((c) => c.kind === it.mediaType);
+                    const isItemDoc = it.mediaType === 'prompt';
+                    const isPreviewing = activePreviewItem?.key === it.key;
+                    const extBadge = isItemDoc ? (getFileExt(it.file.name) || 'TXT').toUpperCase() : '';
+                    return (
+                      <li
+                        key={it.key}
+                        className={`up-item ${it.status} ${isPreviewing ? 'is-previewing' : ''}`}
+                        onClick={() => isItemDoc && it.meta?.parsedDoc && setPreviewKey(it.key)}
+                      >
+                        <div className={`up-thumb ${isItemDoc ? 'is-doc' : ''}`}>
+                          {isItemDoc ? (
+                            <div className="up-doc-badge">
+                              <IconDoc width="22" height="22" />
+                              <span>{extBadge}</span>
+                            </div>
+                          ) : it.thumb ? (
+                            <img src={it.thumb} alt="" />
+                          ) : it.mediaType === 'image' ? (
+                            <IconImage />
+                          ) : (
+                            <IconPlay />
                           )}
-                          {it.tagState === 'error' && (
-                            <span className="st muted" title={it.tagError}>
-                              自动识别跳过
-                            </span>
+                          {it.mediaType === 'video' && it.meta?.duration > 0 && (
+                            <span className="duration">{fmtDuration(it.meta.duration)}</span>
                           )}
-                          <span className={`st ${it.status}`}>
-                            {
-                              {
-                                probing: '解析中…',
-                                ready: '待上传',
-                                uploading: `上传中 ${Math.round(it.progress * 100)}%`,
-                                done: '✓ 已完成',
-                                error: it.error,
-                              }[it.status]
-                            }
-                          </span>
+                          {it.mediaType === 'image' && <span className="duration">图片</span>}
                         </div>
-                        {(it.status === 'uploading' || it.status === 'done') && (
-                          <div className="progress">
-                            <i style={{ width: `${it.progress * 100}%` }} />
+                        <div className="up-info">
+                          <div className="up-top-row">
+                            <input
+                              value={it.title}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => patch(it.key, { title: e.target.value })}
+                              disabled={busy || it.status === 'done'}
+                              placeholder="素材标题"
+                            />
+                            <select
+                              className="up-cat-select"
+                              value={it.categoryId}
+                              onClick={(e) => e.stopPropagation()}
+                              disabled={busy || it.status === 'done'}
+                              aria-label="单文件分类"
+                              onChange={(e) => patch(it.key, { categoryId: e.target.value, catManual: true })}
+                            >
+                              <option value="">未分类</option>
+                              {itemCats.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
                           </div>
+
+                          <div onClick={(e) => e.stopPropagation()}>
+                            <TagInput
+                              compact
+                              value={it.tags}
+                              disabled={busy || it.status === 'done'}
+                              placeholder={it.tagState === 'tagging' ? 'AI 识别关键词中…' : '添加关键词（回车确认）'}
+                              onChange={(next) => patch(it.key, { tags: next, tagsManual: true })}
+                            />
+                          </div>
+
+                          <div className="up-sub">
+                            <span>{fmtSize(it.file.size)}</span>
+                            {isItemDoc && it.meta?.parsedDoc?.charCount > 0 ? (
+                              <span>
+                                {it.meta.parsedDoc.charCount.toLocaleString()} 字 · {it.meta.parsedDoc.lineCount} 行
+                              </span>
+                            ) : !isItemDoc && it.meta?.width ? (
+                              <span>
+                                {it.meta.width}×{it.meta.height}
+                              </span>
+                            ) : null}
+                            {isItemDoc && it.meta?.parsedDoc && (
+                              <button
+                                type="button"
+                                className={`up-preview-pill ${isPreviewing ? 'active' : ''}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewKey(it.key);
+                                }}
+                              >
+                                <IconEye width="12" height="12" />
+                                <span>{isPreviewing ? '正在预览' : '实时预览'}</span>
+                              </button>
+                            )}
+                            {!isItemDoc && it.tagState === 'tagging' && <span className="st ai">✨ AI 识别中…</span>}
+                            {!isItemDoc && it.tagState === 'done' && it.tags.length > 0 && (
+                              <span className="st ai-done">✨ 已自动匹配</span>
+                            )}
+                            {!isItemDoc && it.tagState === 'error' && (
+                              <span className="st muted" title={it.tagError}>
+                                自动识别跳过
+                              </span>
+                            )}
+                            <span className={`st ${it.status}`}>
+                              {
+                                {
+                                  probing: '解析中…',
+                                  ready: '待上传',
+                                  uploading: `上传中 ${Math.round(it.progress * 100)}%`,
+                                  done: '✓ 已完成',
+                                  error: it.error,
+                                }[it.status]
+                              }
+                            </span>
+                          </div>
+                          {(it.status === 'uploading' || it.status === 'done') && (
+                            <div className="progress">
+                              <i style={{ width: `${it.progress * 100}%` }} />
+                            </div>
+                          )}
+                        </div>
+                        {!busy && it.status !== 'done' && (
+                          <button
+                            className="icon-btn sm"
+                            title="移除"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setItems((l) => l.filter((x) => x.key !== it.key));
+                            }}
+                          >
+                            <IconClose />
+                          </button>
                         )}
-                      </div>
-                      {!busy && it.status !== 'done' && (
-                        <button
-                          className="icon-btn sm"
-                          title="移除"
-                          onClick={() => setItems((l) => l.filter((x) => x.key !== it.key))}
-                        >
-                          <IconClose />
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {!isCloud && <p className="hint">当前为浏览器本地模式：素材保存在本机浏览器。</p>}
+          </div>
+
+          {/* 本地实时 Apple 文档预览面板：选中文件即刻排版呈现，无需等待上传 */}
+          {hasLiveDocPreview && (
+            <div className="upload-preview-pane">
+              <AppleDocViewer
+                doc={activePreviewItem.meta.parsedDoc}
+                title={activePreviewItem.title}
+                categoryName={previewCatName}
+                fileSize={activePreviewItem.file.size}
+                compact={false}
+              />
+            </div>
           )}
-          {!isCloud && <p className="hint">当前为浏览器本地模式：素材保存在本机浏览器。</p>}
         </div>
 
         <div className="modal-foot">

@@ -1,5 +1,6 @@
 // 数据层：优先使用 Supabase 云端（全员共享 + 实时同步），其次内置共享服务，最后本地 IndexedDB。
 import { createClient } from '@supabase/supabase-js';
+import { cacheParsedDoc } from './docParser';
 
 const SB_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -69,7 +70,9 @@ function createCloudStore() {
   const publicUrl = (path) => (path ? `${SB_URL}/storage/v1/object/public/${BUCKET}/${encodeURI(path)}` : null);
 
   const mapItem = (v) => {
-    const media_type = v.media_type || (String(v.video_path || '').startsWith('img/') ? 'image' : 'video');
+    const p = String(v.video_path || '');
+    const media_type =
+      v.media_type || (p.startsWith('img/') ? 'image' : p.startsWith('doc/') ? 'prompt' : 'video');
     const video_url = publicUrl(v.video_path);
     const thumb_url = publicUrl(v.thumb_path) || (media_type === 'image' ? video_url : null);
     return { ...v, media_type, ...extractMeta(v), video_url, thumb_url };
@@ -128,22 +131,29 @@ function createCloudStore() {
       check(await sb.from('categories').delete().eq('id', id));
     },
     async uploadVideo(meta, onProgress) {
-      const { file, thumbBlob, media_type = 'video', is_draft = false, ...rest } = meta;
+      const { file, thumbBlob, parsedDoc, media_type = 'video', is_draft = false, ...rest } = meta;
       const isImg = media_type === 'image';
+      const isDoc = media_type === 'prompt';
       const id = uid();
-      const ext = extOf(file.name, isImg ? 'png' : 'mp4');
-      const mediaPath = `${isImg ? 'img' : 'v'}/${id}.${ext}`;
+      const ext = extOf(file.name, isImg ? 'png' : isDoc ? 'txt' : 'mp4');
+      const prefix = isImg ? 'img' : isDoc ? 'doc' : 'v';
+      const mediaPath = `${prefix}/${id}.${ext}`;
       const thumbPath = thumbBlob ? `t/${id}.jpg` : null;
-      await xhrUpload(
-        mediaPath,
-        file,
-        file.type || (isImg ? 'image/png' : 'video/mp4'),
-        (p) => onProgress?.(p * 0.96)
-      );
+      const contentType = isDoc
+        ? ext === 'pdf'
+          ? 'application/pdf'
+          : ['docx', 'doc', 'odt'].includes(ext)
+          ? 'application/octet-stream'
+          : 'text/plain; charset=utf-8'
+        : file.type || (isImg ? 'image/png' : 'video/mp4');
+      await xhrUpload(mediaPath, file, contentType, (p) => onProgress?.(p * 0.96));
       if (thumbBlob) {
         try {
           await xhrUpload(thumbPath, thumbBlob, 'image/jpeg');
         } catch {}
+      }
+      if (isDoc && parsedDoc) {
+        cacheParsedDoc(publicUrl(mediaPath), parsedDoc);
       }
       onProgress?.(1);
       const row = check(
@@ -153,7 +163,7 @@ function createCloudStore() {
             ...rest,
             tags: encodeTags(rest.tags, { is_draft }),
             id,
-            media_type: isImg ? 'image' : 'video',
+            media_type: isImg ? 'image' : isDoc ? 'prompt' : 'video',
             video_path: mediaPath,
             thumb_path: thumbPath,
             size: file.size,
@@ -283,12 +293,13 @@ function createServerStore() {
     renameCategory: (id, name) => api(`/api/categories/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
     deleteCategory: (id) => api(`/api/categories/${id}`, { method: 'DELETE' }),
     async uploadVideo(meta, onProgress) {
-      const { file, thumbBlob, media_type = 'video', is_draft = false, ...rest } = meta;
+      const { file, thumbBlob, parsedDoc, media_type = 'video', is_draft = false, ...rest } = meta;
       const isImg = media_type === 'image';
+      const isDoc = media_type === 'prompt';
       const videoPath = await uploadBlob(
         file,
-        isImg ? 'image' : 'video',
-        extOf(file.name, isImg ? 'png' : 'mp4'),
+        isImg ? 'image' : isDoc ? 'prompt' : 'video',
+        extOf(file.name, isImg ? 'png' : isDoc ? 'txt' : 'mp4'),
         (p) => onProgress?.(p * 0.96)
       );
       let thumbPath = null;
@@ -303,7 +314,7 @@ function createServerStore() {
         body: JSON.stringify({
           ...rest,
           tags: encodeTags(rest.tags, { is_draft }),
-          media_type: isImg ? 'image' : 'video',
+          media_type: isImg ? 'image' : isDoc ? 'prompt' : 'video',
           video_path: videoPath,
           thumb_path: thumbPath,
         }),
@@ -411,6 +422,12 @@ function createLocalStore() {
           for (let i = 0; i < names.length; i++)
             await put('categories', { id: uid(), name: names[i], kind: 'image', created_at: new Date(Date.now() + 100 + i).toISOString() });
         }
+        if (!cats.some((c) => c.kind === 'prompt') && !localStorage.getItem('vh-seeded-prompt')) {
+          localStorage.setItem('vh-seeded-prompt', '1');
+          const names = ['视觉生图', '视频分镜', '品牌创意', '系统提示词'];
+          for (let i = 0; i < names.length; i++)
+            await put('categories', { id: uid(), name: names[i], kind: 'prompt', created_at: new Date(Date.now() + 200 + i).toISOString() });
+        }
         cats = await all('categories');
       }
       return cats
@@ -448,10 +465,10 @@ function createLocalStore() {
       notify();
     },
     async uploadVideo(meta, onProgress) {
-      const { file, thumbBlob, media_type = 'video', is_draft = false, ...rest } = meta;
+      const { file, thumbBlob, parsedDoc, media_type = 'video', is_draft = false, ...rest } = meta;
       const id = uid();
       onProgress?.(0.3);
-      const prefix = media_type === 'image' ? 'img' : 'v';
+      const prefix = media_type === 'image' ? 'img' : media_type === 'prompt' ? 'doc' : 'v';
       await put('blobs', file, `${prefix}/${id}`);
       if (thumbBlob) await put('blobs', thumbBlob, `t/${id}`);
       const row = {

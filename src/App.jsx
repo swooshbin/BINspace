@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { store, isCloud } from './store';
-import { isImageFile, isVideoFile } from './utils';
+import { isDocumentFile, isImageFile, isVideoFile, kindBaseHash, kindLabel, mediaKindOf } from './utils';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import BrandHome from './components/BrandHome';
@@ -10,6 +10,7 @@ import DraftsPage from './components/DraftsPage';
 import WatchPage from './components/WatchPage';
 import UploadModal from './components/UploadModal';
 import EditModal from './components/EditModal';
+import QuickLookModal from './components/QuickLookModal';
 import SplashLoader from './components/SplashLoader';
 import { useToast } from './components/Toast';
 
@@ -30,15 +31,16 @@ function parseHash(h) {
   });
   if ((p[0] === 'watch' || p[0] === 'view') && p[1]) return { page: 'watch', id: p[1], tags: [] };
   if (p[0] === 'favorites') {
-    const filter = p[1] === 'image' || p[1] === 'video' ? p[1] : 'all';
+    const filter = p[1] === 'image' || p[1] === 'video' || p[1] === 'prompt' ? p[1] : 'all';
     return { page: 'favorites', filter, tags };
   }
   if (p[0] === 'drafts') {
-    const filter = p[1] === 'image' || p[1] === 'video' ? p[1] : 'all';
+    const filter = p[1] === 'image' || p[1] === 'video' || p[1] === 'prompt' ? p[1] : 'all';
     return { page: 'drafts', filter, tags };
   }
   if (p[0] === 'videos') return { page: 'browse', kind: 'video', cat: p[1] || 'all', tags };
   if (p[0] === 'images') return { page: 'browse', kind: 'image', cat: p[1] || 'all', tags };
+  if (p[0] === 'prompts') return { page: 'browse', kind: 'prompt', cat: p[1] || 'all', tags };
   if (p[0] === 'c' && p[1]) return { page: 'legacyCat', cat: p[1], tags };
   return { page: 'brand', tags };
 }
@@ -74,8 +76,9 @@ export default function App() {
   const [q, setQ] = useState('');
   const [railFull, setRailFull] = useState(true);
   const [drawer, setDrawer] = useState(false);
-  const [upload, setUpload] = useState(null); // { files: File[], kind: 'video' | 'image' }
+  const [upload, setUpload] = useState(null); // { files: File[], kind: 'video' | 'image' | 'prompt' }
   const [editing, setEditing] = useState(null);
+  const [quickLook, setQuickLook] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('vh-theme-v3') || 'dark');
   const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('vh-admin-mode-v1') === '1');
@@ -143,7 +146,7 @@ export default function App() {
 
   useEffect(() => {
     if (resolvedRoute.page === 'browse') {
-      const base = resolvedRoute.kind === 'image' ? '#/images' : '#/videos';
+      const base = kindBaseHash(resolvedRoute.kind);
       setLastBrowse(resolvedRoute.cat === 'all' ? base : `${base}/${resolvedRoute.cat}`);
     } else if (resolvedRoute.page === 'favorites') {
       setLastBrowse(resolvedRoute.filter === 'all' ? '#/favorites' : `#/favorites/${resolvedRoute.filter}`);
@@ -177,9 +180,9 @@ export default function App() {
       e.preventDefault();
       dragDepth.current = 0;
       setDragging(false);
-      const files = [...e.dataTransfer.files].filter((f) => isVideoFile(f) || isImageFile(f));
-      if (!files.length) return toast('请拖入视频或图片文件', 'error');
-      const kind = isImageFile(files[0]) ? 'image' : 'video';
+      const files = [...e.dataTransfer.files].filter((f) => isVideoFile(f) || isImageFile(f) || isDocumentFile(f));
+      if (!files.length) return toast('请拖入视频、图片或文本文档', 'error');
+      const kind = isImageFile(files[0]) ? 'image' : isVideoFile(files[0]) ? 'video' : 'prompt';
       setUpload((u) => ({ kind: u?.kind || kind, files: [...(u?.files || []), ...files] }));
     };
     window.addEventListener('dragenter', enter);
@@ -200,12 +203,13 @@ export default function App() {
     const out = {
       video: { all: 0, none: 0 },
       image: { all: 0, none: 0 },
-      fav: { all: 0, image: 0, video: 0 },
-      draft: { all: 0, image: 0, video: 0 },
+      prompt: { all: 0, none: 0 },
+      fav: { all: 0, image: 0, video: 0, prompt: 0 },
+      draft: { all: 0, image: 0, video: 0, prompt: 0 },
     };
     const catById = new Map(categories.map((c) => [c.id, c]));
     for (const v of items) {
-      const k = v.media_type === 'image' ? 'image' : 'video';
+      const k = mediaKindOf(v);
       if (v.is_draft) {
         out.draft.all++;
         out.draft[k]++;
@@ -229,7 +233,7 @@ export default function App() {
       if (!name) return null;
       try {
         const c = await store.addCategory(name, kind);
-        toast(`已创建${kind === 'image' ? '图片' : '视频'}分类「${name}」`);
+        toast(`已创建${kindLabel(kind)}分类「${name}」`);
         refresh();
         return c;
       } catch (e) {
@@ -251,7 +255,7 @@ export default function App() {
       if (!confirm(`删除分类「${c.name}」？\n该分类下的素材不会被删除，将移至「未分类」。`)) return;
       try {
         await store.deleteCategory(c.id);
-        if (resolvedRoute.cat === c.id) location.hash = c.kind === 'image' ? '#/images' : '#/videos';
+        if (resolvedRoute.cat === c.id) location.hash = kindBaseHash(c.kind);
         toast('分类已删除');
         refresh();
       } catch (e) {
@@ -260,12 +264,13 @@ export default function App() {
     },
     async deleteVideo(v) {
       if (v.is_draft && !isAdmin) return toast('草稿箱素材需管理员权限操作', 'error');
-      const noun = v.media_type === 'image' ? '图片' : '视频';
+      const k = mediaKindOf(v);
+      const noun = kindLabel(k);
       if (!confirm(`确定删除${noun}「${v.title}」？此操作不可恢复。`)) return;
       try {
         await store.deleteVideo(v);
         if (resolvedRoute.page === 'watch' && resolvedRoute.id === v.id) {
-          location.hash = lastBrowse || (v.media_type === 'image' ? '#/images' : '#/videos');
+          location.hash = lastBrowse || kindBaseHash(k);
         }
         toast(`${noun}已删除`);
         refresh();
@@ -315,7 +320,7 @@ export default function App() {
       setItems((list) => list.map((it) => (ids.has(it.id) ? { ...it, is_draft: false } : it)));
       try {
         await Promise.all(targets.map((v) => store.approveDraft(v)));
-        toast(targets.length === 1 ? '审核通过，已发布至图片/视频栏' : `已批量通过 ${targets.length} 个素材并发布`);
+        toast(targets.length === 1 ? '审核通过，已发布至正式素材栏' : `已批量通过 ${targets.length} 个素材并发布`);
         refresh();
         return true;
       } catch (e) {
@@ -344,14 +349,14 @@ export default function App() {
         return false;
       }
     },
-    async batchUpdateDrafts(targets, { videoCat, imageCat, tagMode, tags, updateDesc, description }) {
+    async batchUpdateDrafts(targets, { videoCat, imageCat, promptCat, tagMode, tags, updateDesc, description }) {
       if (!isAdmin || !targets.length) return;
       try {
         await Promise.all(
           targets.map((v) => {
-            const isImg = v.media_type === 'image';
+            const k = mediaKindOf(v);
             const patch = {};
-            const chosenCat = isImg ? imageCat : videoCat;
+            const chosenCat = k === 'image' ? imageCat : k === 'prompt' ? promptCat : videoCat;
             if (chosenCat !== '__keep__') patch.category_id = chosenCat || null;
             if (updateDesc) patch.description = description;
             if (tagMode === 'append' && tags.length) {
@@ -381,9 +386,7 @@ export default function App() {
     resolvedRoute.page === 'browse'
       ? resolvedRoute.kind
       : isWatch
-      ? currentItem?.media_type === 'image'
-        ? 'image'
-        : 'video'
+      ? mediaKindOf(currentItem)
       : 'video';
   const activeCat =
     resolvedRoute.page === 'browse'
@@ -412,7 +415,7 @@ export default function App() {
   };
 
   const setBrowseTags = useCallback((kind, cat, nextTags) => {
-    const base = kind === 'image' ? '#/images' : '#/videos';
+    const base = kindBaseHash(kind);
     const path = cat && cat !== 'all' ? `${base}/${cat}` : base;
     const qs = nextTags.length ? `?tag=${encodeURIComponent(nextTags.join(','))}` : '';
     const target = `${path}${qs}`;
@@ -433,7 +436,7 @@ export default function App() {
   }, []);
 
   const jumpToTag = useCallback((kind, tag) => {
-    const base = kind === 'image' ? '#/images' : '#/videos';
+    const base = kindBaseHash(kind);
     location.hash = `${base}?tag=${encodeURIComponent(tag)}`;
   }, []);
 
@@ -484,6 +487,7 @@ export default function App() {
             clearSearch={() => setQ('')}
             onTagClick={jumpToTag}
             onToggleFav={actions.toggleFavorite}
+            onQuickLook={setQuickLook}
             onEdit={setEditing}
             onDelete={actions.deleteVideo}
             onUpload={openUpload}
@@ -500,6 +504,7 @@ export default function App() {
             q={q}
             clearSearch={() => setQ('')}
             onToggleFav={actions.toggleFavorite}
+            onQuickLook={setQuickLook}
             onEdit={setEditing}
             onDelete={actions.deleteVideo}
           />
@@ -514,6 +519,7 @@ export default function App() {
             onToggleAdmin={setIsAdmin}
             q={q}
             clearSearch={() => setQ('')}
+            onQuickLook={setQuickLook}
             onApprove={actions.approveDrafts}
             onReject={actions.rejectDrafts}
             onEdit={(v) => isAdmin && setEditing(v)}
@@ -548,6 +554,7 @@ export default function App() {
             q={q}
             clearSearch={() => setQ('')}
             onToggleFav={actions.toggleFavorite}
+            onQuickLook={setQuickLook}
             onEdit={setEditing}
             onDelete={actions.deleteVideo}
             onUpload={openUpload}
@@ -575,12 +582,19 @@ export default function App() {
           onSave={actions.saveVideo}
         />
       )}
+      {quickLook && (
+        <QuickLookModal
+          item={quickLook}
+          categoryName={categories.find((c) => c.id === quickLook.category_id)?.name || '未分类'}
+          onClose={() => setQuickLook(null)}
+        />
+      )}
       {dragging && (
         <div className="drop-overlay">
           <div className="drop-box">
             <img src="./logo.png?v=2" alt="" width="56" height="56" className="drop-logo" />
             <strong>松开即可上传素材</strong>
-            <span>支持视频（MP4 / MOV / WebM）与图片（PNG / JPG / WebP / GIF）</span>
+            <span>支持视频、图片与全部文本文档（MD / TXT / DOCX / PDF / JSON / CSV 等）</span>
           </div>
         </div>
       )}

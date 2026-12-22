@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import VideoCard, { PinCard } from './VideoCard';
+import VideoCard, { PinCard, PromptCard } from './VideoCard';
 import MasonryGrid from './MasonryGrid';
 import BinspaceLogoPlayer from '../remotion/BinspaceLogoAnim';
 import SearchSnowOverlay from './SearchSnowOverlay';
+import { mediaKindOf } from '../utils';
 import {
   IconUpload,
   IconVideo,
   IconImage,
+  IconDoc,
   IconSearch,
   IconClose,
   IconSparkles,
@@ -22,6 +24,7 @@ export default function BrandHome({
   clearSearch,
   onTagClick,
   onToggleFav,
+  onQuickLook,
   onEdit,
   onDelete,
   onUpload,
@@ -45,9 +48,9 @@ export default function BrandHome({
   const hotTags = useMemo(() => {
     const stats = new Map();
     for (const v of items) {
-      const k = v.media_type === 'image' ? 'image' : 'video';
+      const k = mediaKindOf(v);
       for (const t of v.tags || []) {
-        const cur = stats.get(t) || { tag: t, total: 0, image: 0, video: 0 };
+        const cur = stats.get(t) || { tag: t, total: 0, image: 0, video: 0, prompt: 0 };
         cur.total++;
         cur[k]++;
         stats.set(t, cur);
@@ -90,8 +93,10 @@ export default function BrandHome({
   };
 
   if (searchResults) {
-    const matchedVideos = searchResults.filter((v) => v.media_type !== 'image');
-    const matchedImages = searchResults.filter((v) => v.media_type === 'image');
+    const matchedVideos = searchResults.filter((v) => mediaKindOf(v) === 'video');
+    const matchedImages = searchResults.filter((v) => mediaKindOf(v) === 'image');
+    const matchedPrompts = searchResults.filter((v) => mediaKindOf(v) === 'prompt');
+    const multiKind = [matchedVideos.length > 0, matchedImages.length > 0, matchedPrompts.length > 0].filter(Boolean).length > 1;
     return (
       <div className="home">
         <div className="home-head">
@@ -107,9 +112,32 @@ export default function BrandHome({
         </div>
         {searchResults.length ? (
           <div className="search-sections">
+            {matchedPrompts.length > 0 && (
+              <section className="showcase-sec">
+                {multiKind && (
+                  <div className="sec-head">
+                    <h2>提示词 ({matchedPrompts.length})</h2>
+                  </div>
+                )}
+                <div className="prompt-grid">
+                  {matchedPrompts.map((v) => (
+                    <PromptCard
+                      key={v.id}
+                      v={v}
+                      category={catMap[v.category_id]}
+                      onTagClick={(t) => onTagClick?.('prompt', t)}
+                      onToggleFav={onToggleFav}
+                      onQuickLook={onQuickLook}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
             {matchedVideos.length > 0 && (
               <section className="showcase-sec">
-                {matchedImages.length > 0 && (
+                {multiKind && (
                   <div className="sec-head">
                     <h2>视频 ({matchedVideos.length})</h2>
                   </div>
@@ -131,7 +159,7 @@ export default function BrandHome({
             )}
             {matchedImages.length > 0 && (
               <section className="showcase-sec">
-                {matchedVideos.length > 0 && (
+                {multiKind && (
                   <div className="sec-head">
                     <h2>图片 ({matchedImages.length})</h2>
                   </div>
@@ -191,7 +219,7 @@ export default function BrandHome({
               onFocus={() => setFocused(true)}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setFocused(false)}
-              placeholder="搜索视频、图片或 #关键词"
+              placeholder="搜索视频、图片、提示词或 #关键词"
               aria-label="搜索素材"
               autoComplete="off"
             />
@@ -228,7 +256,13 @@ export default function BrandHome({
                       className="g-suggest-tag"
                       onClick={() => {
                         setFocused(false);
-                        onTagClick?.(t.image >= t.video ? 'image' : 'video', t.tag);
+                        const topKind =
+                          t.prompt >= t.image && t.prompt >= t.video
+                            ? 'prompt'
+                            : t.image >= t.video
+                            ? 'image'
+                            : 'video';
+                        onTagClick?.(topKind, t.tag);
                       }}
                     >
                       <IconSparkles width="13" height="13" />
@@ -249,7 +283,13 @@ export default function BrandHome({
                     <img className="g-suggest-thumb" src={v.thumb_url} alt="" />
                   ) : (
                     <span className="g-suggest-thumb fallback">
-                      {v.media_type === 'image' ? <IconImage width="15" height="15" /> : <IconVideo width="15" height="15" />}
+                      {v.media_type === 'image' ? (
+                        <IconImage width="15" height="15" />
+                      ) : v.media_type === 'prompt' ? (
+                        <IconDoc width="15" height="15" />
+                      ) : (
+                        <IconVideo width="15" height="15" />
+                      )}
                     </span>
                   )}
                   <span className="g-suggest-meta">
@@ -265,7 +305,7 @@ export default function BrandHome({
           )}
         </div>
 
-        {/* 极致极简：仅保留两个入口按钮 —— 视频 & 图片 */}
+        {/* 极致极简入口按钮 —— 视频 / 图片 / 提示词 */}
         <div className="g-actions">
           <a className="g-btn" href="#/videos">
             <IconVideo width="16" height="16" />
@@ -274,6 +314,10 @@ export default function BrandHome({
           <a className="g-btn" href="#/images">
             <IconImage width="16" height="16" />
             <span>图片</span>
+          </a>
+          <a className="g-btn" href="#/prompts">
+            <IconDoc width="16" height="16" />
+            <span>提示词</span>
           </a>
         </div>
       </div>

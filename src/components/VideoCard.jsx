@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { colorOf, extLabel, fmtDuration, fmtViews, timeAgo } from '../utils';
-import { IconDownload, IconEdit, IconImage, IconLink, IconMore, IconPlay, IconStar, IconTrash } from '../icons';
+import { colorOf, extLabel, fmtDuration, fmtSize, fmtViews, mediaKindOf, timeAgo } from '../utils';
+import { fetchAndParseDocument } from '../docParser';
+import {
+  IconCheck,
+  IconCopy,
+  IconDoc,
+  IconDownload,
+  IconEdit,
+  IconEye,
+  IconImage,
+  IconLink,
+  IconMore,
+  IconPlay,
+  IconStar,
+  IconTrash,
+} from '../icons';
 import { useToast } from './Toast';
 
 export const shareUrl = (id) => `${location.origin}${location.pathname}#/watch/${id}`;
@@ -25,7 +39,9 @@ export function FavButton({ active = false, onClick, className = '' }) {
 }
 
 export function Thumb({ v, hoverPlay = true, onToggleFav }) {
-  const isImg = v.media_type === 'image';
+  const kind = mediaKindOf(v);
+  const isImg = kind === 'image';
+  const isDoc = kind === 'prompt';
   const [hover, setHover] = useState(false);
   const [playing, setPlaying] = useState(false);
   const timer = useRef();
@@ -33,7 +49,7 @@ export function Thumb({ v, hoverPlay = true, onToggleFav }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const enter = () => {
-    if (isImg || !hoverPlay) return;
+    if (isImg || isDoc || !hoverPlay) return;
     timer.current = setTimeout(() => setHover(true), 380);
   };
   const leave = () => {
@@ -47,6 +63,19 @@ export function Thumb({ v, hoverPlay = true, onToggleFav }) {
   };
 
   const imgBadge = isImg ? (v.width && v.height ? `${v.width}×${v.height}` : extLabel(v.video_path)) : '';
+  const docBadge = isDoc ? extLabel(v.video_path) || 'DOC' : '';
+
+  if (isDoc) {
+    return (
+      <div className="thumb is-doc">
+        <div className="thumb-doc-cover">
+          <IconDoc width="26" height="26" />
+          <span className="thumb-doc-ext">{docBadge}</span>
+        </div>
+        {onToggleFav && <FavButton active={Boolean(v.is_favorite)} onClick={() => onToggleFav(v)} className="thumb-fav" />}
+      </div>
+    );
+  }
 
   return (
     <div className={`thumb ${isImg ? 'is-image' : ''}`} onMouseEnter={enter} onMouseLeave={leave}>
@@ -86,7 +115,9 @@ export function VideoMenu({ v, onToggleFav, onEdit, onDelete, align = 'right', c
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const ref = useRef();
-  const isImg = v.media_type === 'image';
+  const kind = mediaKindOf(v);
+  const isImg = kind === 'image';
+  const isDoc = kind === 'prompt';
 
   useEffect(() => {
     if (!open) return;
@@ -135,7 +166,7 @@ export function VideoMenu({ v, onToggleFav, onEdit, onDelete, align = 'right', c
               setOpen(false);
             }}
           >
-            <IconDownload width="16" height="16" /> {isImg ? '下载原图' : '下载原视频'}
+            <IconDownload width="16" height="16" /> {isImg ? '下载原图' : isDoc ? '下载原文档' : '下载原视频'}
           </a>
           <button onClick={act(() => onEdit(v))}>
             <IconEdit width="16" height="16" /> 编辑信息 / 关键词
@@ -222,6 +253,116 @@ export function PinCard({ v, category, activeTags = [], onTagClick, onToggleFav,
         <a className="pin-title" href={`#/watch/${v.id}`} title={v.title}>
           {v.title}
         </a>
+      </div>
+    </article>
+  );
+}
+
+/** Apple Newsroom 风格提示词文档卡片：极简 Bento 排版 + 悬停快速预览与一键复制 */
+export function PromptCard({ v, category, activeTags = [], onTagClick, onToggleFav, onQuickLook, onEdit, onDelete }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  const catName = category?.name || '未分类';
+  const ext = extLabel(v.video_path) || 'TXT';
+  const isPdf = ext === 'PDF';
+
+  const copyPrompt = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      let text = '';
+      if (!isPdf && v.video_url) {
+        const parsed = await fetchAndParseDocument(v.video_url, v.title);
+        text = parsed?.text || '';
+      }
+      if (!text) text = v.description || v.title;
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast('提示词全文已复制');
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast('复制失败，请进入详情页复制', 'error');
+    }
+  };
+
+  return (
+    <article className="prompt-card">
+      <div className="prompt-card-top">
+        <div className="prompt-badges">
+          <span className="prompt-ext-pill">
+            <IconDoc width="12" height="12" />
+            <span>{ext}</span>
+          </span>
+          <a
+            className="cat-pill"
+            href={`#/prompts/${category?.id || 'none'}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {catName}
+          </a>
+        </div>
+        <div className="prompt-card-tools">
+          {onQuickLook && (
+            <button
+              type="button"
+              className="prompt-ico-btn"
+              title="Apple 风格快速预览"
+              aria-label="快速预览文档"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onQuickLook(v);
+              }}
+            >
+              <IconEye width="15" height="15" />
+            </button>
+          )}
+          {!isPdf && (
+            <button
+              type="button"
+              className={`prompt-ico-btn ${copied ? 'ok' : ''}`}
+              title="一键复制全文"
+              aria-label="一键复制全文"
+              onClick={copyPrompt}
+            >
+              {copied ? <IconCheck width="14" height="14" /> : <IconCopy width="14" height="14" />}
+            </button>
+          )}
+          {onToggleFav && (
+            <FavButton active={Boolean(v.is_favorite)} onClick={() => onToggleFav(v)} className="prompt-fav" />
+          )}
+          <VideoMenu v={v} onToggleFav={onToggleFav} onEdit={onEdit} onDelete={onDelete} />
+        </div>
+      </div>
+
+      <a className="prompt-card-body" href={`#/watch/${v.id}`}>
+        <h3 title={v.title}>{v.title}</h3>
+        <p className="prompt-excerpt">
+          {v.description || (isPdf ? 'PDF 文档 · 点击进入 Apple 风格实时文档预览' : '点击进入 Apple 风格实时阅读与一键复制')}
+        </p>
+      </a>
+
+      <div className="prompt-card-bottom">
+        <CardTags tags={v.tags} activeTags={activeTags} onTagClick={onTagClick} limit={4} />
+        <div className="prompt-card-foot">
+          <span className="sub">
+            {v.width > 0 ? `${v.width.toLocaleString()} 字 · ` : ''}
+            {fmtSize(v.size)} · {timeAgo(v.created_at)}
+          </span>
+          {onQuickLook && (
+            <button
+              type="button"
+              className="prompt-read-link"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onQuickLook(v);
+              }}
+            >
+              快速预览
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );

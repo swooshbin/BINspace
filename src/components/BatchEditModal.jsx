@@ -5,12 +5,15 @@ import TagInput from './TagInput';
 export default function BatchEditModal({ selectedItems = [], categories = [], onClose, onSave }) {
   const videoCats = useMemo(() => categories.filter((c) => c.kind === 'video'), [categories]);
   const imageCats = useMemo(() => categories.filter((c) => c.kind === 'image'), [categories]);
+  const promptCats = useMemo(() => categories.filter((c) => c.kind === 'prompt'), [categories]);
 
-  const videoCount = useMemo(() => selectedItems.filter((v) => v.media_type !== 'image').length, [selectedItems]);
+  const videoCount = useMemo(() => selectedItems.filter((v) => v.media_type !== 'image' && v.media_type !== 'prompt').length, [selectedItems]);
   const imageCount = useMemo(() => selectedItems.filter((v) => v.media_type === 'image').length, [selectedItems]);
+  const promptCount = useMemo(() => selectedItems.filter((v) => v.media_type === 'prompt').length, [selectedItems]);
 
   const [videoCat, setVideoCat] = useState('__keep__');
   const [imageCat, setImageCat] = useState('__keep__');
+  const [promptCat, setPromptCat] = useState('__keep__');
   const [tagMode, setTagMode] = useState('keep'); // keep | append | replace
   const [tags, setTags] = useState([]);
   const [updateDesc, setUpdateDesc] = useState(false);
@@ -20,6 +23,7 @@ export default function BatchEditModal({ selectedItems = [], categories = [], on
   const hasChanges =
     (videoCount > 0 && videoCat !== '__keep__') ||
     (imageCount > 0 && imageCat !== '__keep__') ||
+    (promptCount > 0 && promptCat !== '__keep__') ||
     (tagMode !== 'keep' && (tagMode === 'replace' || tags.length > 0)) ||
     updateDesc;
 
@@ -31,6 +35,7 @@ export default function BatchEditModal({ selectedItems = [], categories = [], on
       await onSave(selectedItems, {
         videoCat,
         imageCat,
+        promptCat,
         tagMode,
         tags,
         updateDesc,
@@ -41,6 +46,12 @@ export default function BatchEditModal({ selectedItems = [], categories = [], on
       setSaving(false);
     }
   };
+
+  const summaryParts = [
+    imageCount > 0 ? `图片 ${imageCount} 张` : '',
+    videoCount > 0 ? `视频 ${videoCount} 个` : '',
+    promptCount > 0 ? `提示词 ${promptCount} 篇` : '',
+  ].filter(Boolean);
 
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}>
@@ -54,11 +65,7 @@ export default function BatchEditModal({ selectedItems = [], categories = [], on
 
         <div className="modal-body">
           <p className="hint">
-            已选中 {selectedItems.length} 个草稿素材
-            {imageCount > 0 ? `（图片 ${imageCount} 张` : '（'}
-            {imageCount > 0 && videoCount > 0 ? ' · ' : ''}
-            {videoCount > 0 ? `视频 ${videoCount} 个` : ''}）
-            ，未修改的字段将保留原值。
+            已选中 {selectedItems.length} 个草稿素材（{summaryParts.join(' · ')}），未修改的字段将保留原值。
           </p>
 
           {imageCount > 0 && (
@@ -83,6 +90,21 @@ export default function BatchEditModal({ selectedItems = [], categories = [], on
                 <option value="__keep__">保持原分类不变</option>
                 <option value="">设为未分类</option>
                 {videoCats.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {promptCount > 0 && (
+            <label>
+              提示词分类（应用于选中的 {promptCount} 篇文档）
+              <select value={promptCat} onChange={(e) => setPromptCat(e.target.value)} disabled={saving}>
+                <option value="__keep__">保持原分类不变</option>
+                <option value="">设为未分类</option>
+                {promptCats.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>

@@ -35,6 +35,9 @@ export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, 
               <a href="#/images" className={activeTab === 'image' ? 'active' : ''}>
                 图片
               </a>
+              <a href="#/prompts" className={activeTab === 'prompt' ? 'active' : ''}>
+                提示词
+              </a>
             </nav>
           </>
         )}
@@ -52,7 +55,7 @@ export default function Header({ q, onSearch, onMenu, onUpload, theme, onTheme, 
                 setVal(e.target.value);
                 onSearch(e.target.value.trim(), false);
               }}
-              placeholder="搜索视频、图片、分类或 #关键词"
+              placeholder="搜索视频、图片、提示词、分类或 #关键词"
               aria-label="搜索素材"
             />
             {val && (

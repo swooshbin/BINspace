@@ -197,6 +197,40 @@ export const IconShield = S(
   </>
 );
 
+export const IconDoc = S(
+  <>
+    <path d="M6.5 3.5h7.2L18.5 8.3V19a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z" />
+    <path d="M13.5 3.5V8.5h5" />
+    <line x1="8.5" y1="12.2" x2="15.5" y2="12.2" />
+    <line x1="8.5" y1="15.8" x2="13.5" y2="15.8" />
+  </>
+);
+
+export const IconCopy = S(
+  <>
+    <rect x="9" y="9" width="11" height="11" rx="2.2" />
+    <path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5" />
+  </>
+);
+
+export const IconList = S(
+  <>
+    <line x1="8" y1="6.5" x2="20" y2="6.5" />
+    <line x1="8" y1="12" x2="20" y2="12" />
+    <line x1="8" y1="17.5" x2="16" y2="17.5" />
+    <circle cx="4.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="17.5" r="1" fill="currentColor" stroke="none" />
+  </>
+);
+
+export const IconEye = S(
+  <>
+    <path d="M2.2 12s3.5-6.5 9.8-6.5S21.8 12 21.8 12s-3.5 6.5-9.8 6.5S2.2 12 2.2 12Z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </>
+);
+
 export const Logo = ({ size = 28, className = '' }) => (
   <img
     className={`brand-logo ${className}`.trim()}

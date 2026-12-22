@@ -5,13 +5,15 @@ import BatchEditModal from './BatchEditModal';
 import {
   IconCheck,
   IconClose,
+  IconDoc,
   IconEdit,
+  IconEye,
   IconImage,
   IconInbox,
   IconShield,
   IconUpload,
 } from '../icons';
-import { colorOf, extLabel, timeAgo } from '../utils';
+import { colorOf, extLabel, fmtSize, mediaKindOf, timeAgo } from '../utils';
 
 const DRAFT_SORTS = {
   new: ['最新提交', (a, b) => b.created_at.localeCompare(a.created_at)],
@@ -201,6 +203,114 @@ function DraftVideoCard({ v, category, isAdmin, selected, busy, onToggleSelect, 
   );
 }
 
+function DraftPromptCard({
+  v,
+  category,
+  isAdmin,
+  selected,
+  busy,
+  onToggleSelect,
+  onQuickLook,
+  onApprove,
+  onReject,
+  onEdit,
+}) {
+  const catName = category?.name || '未分类';
+  const ext = extLabel(v.video_path) || 'TXT';
+
+  return (
+    <article className={`prompt-card draft-card ${selected ? 'is-selected' : ''}`}>
+      <div className="prompt-card-top">
+        <div className="prompt-badges">
+          {isAdmin ? (
+            <button
+              type="button"
+              className={`draft-check inline ${selected ? 'checked' : ''}`}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleSelect(v.id);
+              }}
+              aria-label={selected ? '取消选中' : '选中草稿'}
+              aria-pressed={selected}
+            >
+              {selected && <IconCheck width="13" height="13" />}
+            </button>
+          ) : (
+            <span className="draft-pill-badge inline">待审核</span>
+          )}
+          <span className="prompt-ext-pill">
+            <IconDoc width="12" height="12" />
+            <span>{ext}</span>
+          </span>
+          <span className="cat-pill static">{catName}</span>
+        </div>
+        {onQuickLook && (
+          <button
+            type="button"
+            className="prompt-ico-btn"
+            title="快速预览文档"
+            aria-label="快速预览文档"
+            onClick={() => onQuickLook(v)}
+          >
+            <IconEye width="15" height="15" />
+          </button>
+        )}
+      </div>
+
+      <a className="prompt-card-body" href={`#/watch/${v.id}`}>
+        <h3 title={v.title}>{v.title}</h3>
+        <p className="prompt-excerpt">{v.description || '点击预览完整提示词文档内容'}</p>
+      </a>
+
+      <div className="prompt-card-bottom">
+        {v.tags?.length > 0 && (
+          <div className="card-tags">
+            {v.tags.slice(0, 4).map((t) => (
+              <span key={t} className="kw-pill static">
+                #{t}
+              </span>
+            ))}
+            {v.tags.length > 4 && <span className="kw-more">+{v.tags.length - 4}</span>}
+          </div>
+        )}
+        <div className="prompt-card-foot">
+          <span className="sub">
+            {v.width > 0 ? `${v.width.toLocaleString()} 字 · ` : ''}
+            {fmtSize(v.size)} · {timeAgo(v.created_at)}
+          </span>
+          {onQuickLook && (
+            <button type="button" className="prompt-read-link" onClick={() => onQuickLook(v)}>
+              快速预览
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isAdmin && (
+        <div className="draft-card-actions">
+          <button type="button" className="draft-act pass" disabled={busy} onClick={() => onApprove([v])}>
+            <IconCheck width="14" height="14" /> 通过
+          </button>
+          <button type="button" className="draft-act reject" disabled={busy} onClick={() => onReject([v])}>
+            <IconClose width="14" height="14" /> 不通过
+          </button>
+          <button
+            type="button"
+            className="draft-act edit-ico"
+            disabled={busy}
+            title="编辑信息 / 分类 / 关键词"
+            aria-label="编辑草稿"
+            onClick={() => onEdit(v)}
+          >
+            <IconEdit width="14" height="14" />
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
 export default function DraftsPage({
   filter = 'all',
   loading,
@@ -211,6 +321,7 @@ export default function DraftsPage({
   onToggleAdmin,
   q,
   clearSearch,
+  onQuickLook,
   onApprove,
   onReject,
   onEdit,
@@ -226,8 +337,7 @@ export default function DraftsPage({
 
   const list = useMemo(() => {
     let l = items.filter((v) => Boolean(v.is_draft));
-    if (filter === 'image') l = l.filter((v) => v.media_type === 'image');
-    else if (filter === 'video') l = l.filter((v) => v.media_type !== 'image');
+    if (filter !== 'all') l = l.filter((v) => mediaKindOf(v) === filter);
     if (q) {
       const k = q.toLowerCase();
       l = l.filter((v) =>
@@ -261,8 +371,10 @@ export default function DraftsPage({
     }
   }, [isAdmin]);
 
-  const draftVideos = useMemo(() => list.filter((v) => v.media_type !== 'image'), [list]);
-  const draftImages = useMemo(() => list.filter((v) => v.media_type === 'image'), [list]);
+  const draftVideos = useMemo(() => list.filter((v) => mediaKindOf(v) === 'video'), [list]);
+  const draftImages = useMemo(() => list.filter((v) => mediaKindOf(v) === 'image'), [list]);
+  const draftPrompts = useMemo(() => list.filter((v) => mediaKindOf(v) === 'prompt'), [list]);
+  const multiDraft = [draftVideos.length > 0, draftImages.length > 0, draftPrompts.length > 0].filter(Boolean).length > 1;
   const selectedList = useMemo(() => list.filter((v) => selectedIds.has(v.id)), [list, selectedIds]);
   const allSelected = list.length > 0 && selectedList.length === list.length;
 
@@ -312,11 +424,12 @@ export default function DraftsPage({
     }
   };
 
-  const draftCounts = counts.draft || { all: 0, image: 0, video: 0 };
+  const draftCounts = counts.draft || { all: 0, image: 0, video: 0, prompt: 0 };
   const chips = [
     { id: 'all', name: '全部草稿', href: '#/drafts', n: draftCounts.all },
     { id: 'image', name: '图片草稿', href: '#/drafts/image', n: draftCounts.image },
     { id: 'video', name: '视频草稿', href: '#/drafts/video', n: draftCounts.video },
+    { id: 'prompt', name: '提示词草稿', href: '#/drafts/prompt', n: draftCounts.prompt },
   ];
 
   return (
@@ -338,13 +451,15 @@ export default function DraftsPage({
             <span className="draft-head-badge">
               <IconInbox width="20" height="20" />
             </span>
-            <span>{filter === 'image' ? '图片草稿' : filter === 'video' ? '视频草稿' : '草稿箱'}</span>
+            <span>
+              {filter === 'image' ? '图片草稿' : filter === 'video' ? '视频草稿' : filter === 'prompt' ? '提示词草稿' : '草稿箱'}
+            </span>
           </h1>
           <p className="muted">
             共 {list.length} 个待审核素材 ·{' '}
             {isAdmin
-              ? '管理员审核模式：可多选、批量编辑，审核通过后将发布至视频/图片栏'
-              : '所有人均可预览，无法编辑；管理员审核通过后将显示在视频/图片栏'}
+              ? '管理员审核模式：可多选、批量编辑，审核通过后将发布至视频/图片/提示词栏'
+              : '所有人均可预览，无法编辑；管理员审核通过后将显示在视频/图片/提示词栏'}
             {q && (
               <>
                 {' '}· 搜索 “{q}”{' '}
@@ -366,7 +481,7 @@ export default function DraftsPage({
             </span>
           </label>
 
-          <button className="btn sm" onClick={() => onUpload(filter === 'video' ? 'video' : 'image')}>
+          <button className="btn sm" onClick={() => onUpload(filter === 'video' ? 'video' : filter === 'prompt' ? 'prompt' : 'image')}>
             <IconUpload width="14" height="14" /> 上传草稿
           </button>
 
@@ -436,9 +551,36 @@ export default function DraftsPage({
         </div>
       ) : list.length ? (
         <div className="search-sections">
+          {draftPrompts.length > 0 && (
+            <section className="showcase-sec">
+              {multiDraft && (
+                <div className="sec-head">
+                  <h2>待审核提示词 ({draftPrompts.length})</h2>
+                </div>
+              )}
+              <div className="prompt-grid">
+                {draftPrompts.map((v) => (
+                  <DraftPromptCard
+                    key={v.id}
+                    v={v}
+                    category={catMap[v.category_id]}
+                    isAdmin={isAdmin}
+                    selected={selectedIds.has(v.id)}
+                    busy={busy}
+                    onToggleSelect={toggleSelect}
+                    onQuickLook={onQuickLook}
+                    onApprove={runApprove}
+                    onReject={runReject}
+                    onEdit={onEdit}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
           {draftVideos.length > 0 && (
             <section className="showcase-sec">
-              {draftImages.length > 0 && (
+              {multiDraft && (
                 <div className="sec-head">
                   <h2>待审核视频 ({draftVideos.length})</h2>
                 </div>
@@ -464,7 +606,7 @@ export default function DraftsPage({
 
           {draftImages.length > 0 && (
             <section className="showcase-sec">
-              {draftVideos.length > 0 && (
+              {multiDraft && (
                 <div className="sec-head">
                   <h2>待审核图片 ({draftImages.length})</h2>
                 </div>
@@ -505,7 +647,10 @@ export default function DraftsPage({
               清除搜索
             </button>
           ) : (
-            <button className="btn accent" onClick={() => onUpload(filter === 'video' ? 'video' : 'image')}>
+            <button
+              className="btn accent"
+              onClick={() => onUpload(filter === 'video' ? 'video' : filter === 'prompt' ? 'prompt' : 'image')}
+            >
               <IconUpload width="16" height="16" /> 上传素材到草稿箱
             </button>
           )}

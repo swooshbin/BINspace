@@ -1,9 +1,31 @@
+import { isDocumentFile, parseDocumentFile } from './docParser';
+
+export { isDocumentFile };
+
 export function isImageFile(file) {
   return Boolean(file && (file.type?.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name || '')));
 }
 
 export function isVideoFile(file) {
   return Boolean(file && (file.type?.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v|ogv|avi)$/i.test(file.name || '')));
+}
+
+export function mediaKindOf(v) {
+  if (v?.media_type === 'image') return 'image';
+  if (v?.media_type === 'prompt') return 'prompt';
+  return 'video';
+}
+
+export function kindBaseHash(kind) {
+  if (kind === 'image') return '#/images';
+  if (kind === 'prompt') return '#/prompts';
+  return '#/videos';
+}
+
+export function kindLabel(kind) {
+  if (kind === 'image') return '图片';
+  if (kind === 'prompt') return '提示词';
+  return '视频';
 }
 
 // 读取本地视频元信息 + 截取封面帧
@@ -93,8 +115,23 @@ export function probeImage(file) {
   });
 }
 
-export function probeMedia(file) {
-  return isImageFile(file) ? probeImage(file) : probeVideo(file);
+export async function probeDocument(file) {
+  const parsedDoc = await parseDocumentFile(file);
+  return {
+    media_type: 'prompt',
+    duration: 0,
+    width: parsedDoc.charCount || null,
+    height: parsedDoc.lineCount || null,
+    thumbBlob: null,
+    parsedDoc,
+  };
+}
+
+export function probeMedia(file, forcedKind = '') {
+  if (forcedKind === 'prompt') return probeDocument(file);
+  if (isImageFile(file)) return probeImage(file);
+  if (isVideoFile(file)) return probeVideo(file);
+  return probeDocument(file);
 }
 
 export function fmtDuration(s) {
@@ -133,7 +170,7 @@ export function timeAgo(iso) {
 }
 
 export function fmtViews(n = 0, type = 'video') {
-  const unit = type === 'image' ? '次浏览' : '次观看';
+  const unit = type === 'image' ? '次浏览' : type === 'prompt' ? '次阅读' : '次观看';
   if (n >= 1e8) return `${(n / 1e8).toFixed(1)}亿${unit}`;
   if (n >= 1e4) return `${(n / 1e4).toFixed(1)}万${unit}`;
   return `${n} ${unit}`;

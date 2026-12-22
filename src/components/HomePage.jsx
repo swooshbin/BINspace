@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import VideoCard, { PinCard } from './VideoCard';
+import VideoCard, { PinCard, PromptCard } from './VideoCard';
 import MasonryGrid, { MasonrySkeleton } from './MasonryGrid';
 import { IconUpload, Logo } from '../icons';
-import { colorOf } from '../utils';
+import { colorOf, kindBaseHash, kindLabel, mediaKindOf } from '../utils';
 
 const VIDEO_SORTS = {
   new: ['最新上传', (a, b) => b.created_at.localeCompare(a.created_at)],
@@ -19,6 +19,13 @@ const IMAGE_SORTS = {
   big: ['分辨率最高', (a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0)],
 };
 
+const PROMPT_SORTS = {
+  new: ['最新上传', (a, b) => b.created_at.localeCompare(a.created_at)],
+  old: ['最早上传', (a, b) => a.created_at.localeCompare(b.created_at)],
+  views: ['最多阅读', (a, b) => (b.views || 0) - (a.views || 0)],
+  long: ['字数最多', (a, b) => (b.width || 0) - (a.width || 0)],
+};
+
 export default function HomePage({
   kind = 'video',
   loading,
@@ -31,12 +38,14 @@ export default function HomePage({
   q,
   clearSearch,
   onToggleFav,
+  onQuickLook,
   onEdit,
   onDelete,
   onUpload,
 }) {
   const isImg = kind === 'image';
-  const SORTS = isImg ? IMAGE_SORTS : VIDEO_SORTS;
+  const isDoc = kind === 'prompt';
+  const SORTS = isImg ? IMAGE_SORTS : isDoc ? PROMPT_SORTS : VIDEO_SORTS;
   const [sort, setSort] = useState('new');
   const [tagsExpanded, setTagsExpanded] = useState(false);
   const activeSort = SORTS[sort] ? sort : 'new';
@@ -47,7 +56,7 @@ export default function HomePage({
 
   // 先按大类 + 分类 + 搜索词过滤（用来统计当前视野内的热门关键词）
   const baseList = useMemo(() => {
-    let l = items.filter((v) => (isImg ? v.media_type === 'image' : v.media_type !== 'image'));
+    let l = items.filter((v) => mediaKindOf(v) === kind);
     if (cat === 'none') l = l.filter((v) => !v.category_id || !catMap[v.category_id]);
     else if (cat !== 'all') l = l.filter((v) => v.category_id === cat);
     if (q) {
@@ -59,7 +68,7 @@ export default function HomePage({
       );
     }
     return l;
-  }, [items, isImg, cat, q, catMap]);
+  }, [items, kind, cat, q, catMap]);
 
   // 统计当前列表里的所有关键词及出现次数（已选关键词排在最前）
   const tagStats = useMemo(() => {
@@ -99,15 +108,15 @@ export default function HomePage({
   };
   const clearTags = () => onChangeTags?.([]);
 
-  const base = isImg ? '#/images' : '#/videos';
+  const base = kindBaseHash(kind);
   const kindCounts = counts[kind] || { all: 0, none: 0 };
   const chips = [
-    { id: 'all', name: isImg ? '全部图片' : '全部视频' },
+    { id: 'all', name: isImg ? '全部图片' : isDoc ? '全部提示词' : '全部视频' },
     ...kindCats,
     ...(kindCounts.none ? [{ id: 'none', name: '未分类' }] : []),
   ];
 
-  const noun = isImg ? '图片' : '视频';
+  const noun = kindLabel(kind);
   const hasFilter = Boolean(q || activeTags.length);
   const COLLAPSE_LIMIT = 18;
   const visibleTags = tagsExpanded ? tagStats : tagStats.slice(0, COLLAPSE_LIMIT);
@@ -137,11 +146,14 @@ export default function HomePage({
                 {current.name.slice(0, 1)}
               </span>
             )}
-            <span>{current ? current.name : cat === 'all' ? (isImg ? '图片总览' : '视频类') : '分类不存在'}</span>
+            <span>
+              {current ? current.name : cat === 'all' ? (isImg ? '图片总览' : isDoc ? '提示词库' : '视频类') : '分类不存在'}
+            </span>
           </h1>
           <p className="muted">
-            共 {list.length} {isImg ? '张图片' : '个视频'}
+            共 {list.length} {isImg ? '张图片' : isDoc ? '篇提示词文档' : '个视频'}
             {isImg && !hasFilter && ' · 按原图比例瀑布流展示'}
+            {isDoc && !hasFilter && ' · 支持全部文本文档本地实时预览与一键复制'}
             {activeTags.length > 0 && (
               <>
                 {' '}· 关键词：{activeTags.map((t) => `#${t}`).join(' ')}{' '}
@@ -207,6 +219,17 @@ export default function HomePage({
       {loading ? (
         isImg ? (
           <MasonrySkeleton count={12} />
+        ) : isDoc ? (
+          <div className="prompt-grid">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div className="prompt-card skeleton" key={i}>
+                <div className="line short" />
+                <div className="line" />
+                <div className="line" />
+                <div className="line short" />
+              </div>
+            ))}
+          </div>
         ) : (
           <div className="grid">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -239,6 +262,22 @@ export default function HomePage({
               />
             )}
           />
+        ) : isDoc ? (
+          <div className="prompt-grid">
+            {list.map((v) => (
+              <PromptCard
+                key={v.id}
+                v={v}
+                category={catMap[v.category_id]}
+                activeTags={activeTags}
+                onTagClick={toggleTag}
+                onToggleFav={onToggleFav}
+                onQuickLook={onQuickLook}
+                onEdit={onEdit}
+                onDelete={onDelete}
+              />
+            ))}
+          </div>
         ) : (
           <div className="grid">
             {list.map((v) => (
@@ -266,6 +305,8 @@ export default function HomePage({
               ? '换个关键词或组合试试，或清除筛选查看全部内容。'
               : isImg
               ? '上传本地高清图片（PNG / JPG / WebP / GIF / SVG），自动识别关键词并按原图比例瀑布流展示。'
+              : isDoc
+              ? '上传任意文本文档（MD / TXT / DOCX / PDF / RTF / JSON / CSV / YAML / 代码），本地实时排版预览并一键复制提示词。'
               : '上传本地视频，自动生成封面与内容关键词，支持悬停预览与实时分类管理。'}
           </p>
           {hasFilter ? (

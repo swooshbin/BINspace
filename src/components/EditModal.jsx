@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IconClose, IconSparkles } from '../icons';
 import { autoTag, getAutoTagStatus, onAutoTagStatus } from '../autotag';
+import { fetchAndParseDocument, extractDocTags } from '../docParser';
+import { mediaKindOf, kindLabel } from '../utils';
 import CategorySelect from './CategorySelect';
 import TagInput from './TagInput';
 import { useToast } from './Toast';
 
 export default function EditModal({ video, categories, onAddCategory, onClose, onSave }) {
   const toast = useToast();
-  const kind = video.media_type === 'image' ? 'image' : 'video';
+  const kind = mediaKindOf(video);
+  const noun = kindLabel(kind);
   const kindCats = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
   const [title, setTitle] = useState(video.title);
   const [description, setDescription] = useState(video.description || '');
@@ -20,6 +23,24 @@ export default function EditModal({ video, categories, onAddCategory, onClose, o
   useEffect(() => onAutoTagStatus(setAiStatus), []);
 
   const runAiTag = async () => {
+    if (kind === 'prompt') {
+      setAiBusy(true);
+      try {
+        const parsed = video.video_url ? await fetchAndParseDocument(video.video_url, video.title) : null;
+        const found = extractDocTags(parsed?.text || description, title, parsed?.ext || '');
+        if (found.length) {
+          setTags((prev) => (prev.length ? [...new Set([...prev, ...found])].slice(0, 12) : found));
+          toast(`已自动提取 ${found.length} 个文档关键词`);
+        } else {
+          toast('未识别到明显关键词');
+        }
+      } catch (e) {
+        toast(`提取失败：${e?.message || '请稍后重试'}`, 'error');
+      } finally {
+        setAiBusy(false);
+      }
+      return;
+    }
     const src = video.thumb_url || video.video_url;
     if (!src) return toast('当前素材没有可识别的预览图', 'error');
     setAiBusy(true);
@@ -67,7 +88,7 @@ export default function EditModal({ video, categories, onAddCategory, onClose, o
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form className="modal edit-modal" role="dialog" aria-modal="true" onSubmit={submit}>
         <div className="modal-head">
-          <h2>编辑{kind === 'image' ? '图片' : '视频'}信息</h2>
+          <h2>编辑{noun}信息</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
             <IconClose />
           </button>
@@ -79,7 +100,7 @@ export default function EditModal({ video, categories, onAddCategory, onClose, o
             <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} required />
           </label>
           <label>
-            {kind === 'image' ? '图片分类' : '视频分类'}
+            {noun}分类
             <CategorySelect
               value={catId}
               onChange={setCatId}
