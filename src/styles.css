@@ -954,21 +954,7 @@ select:focus {
   font-variant-numeric: tabular-nums;
 }
 
-.card-meta { display: flex; gap: 11px; padding: 12px 2px 0; align-items: flex-start; }
-.avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  font-size: 14px;
-  font-weight: 700;
-  color: #ffffff;
-  background: var(--dot, var(--accent));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-.avatar.lg { width: 40px; height: 40px; border-radius: 12px; font-size: 16px; }
+.card-meta { display: flex; gap: 8px; padding: 10px 2px 0; align-items: flex-start; }
 .card-text { flex: 1; min-width: 0; }
 .card-text h3 {
   font-size: 15.5px;
@@ -1056,7 +1042,7 @@ select:focus {
 .empty-actions { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 4px; }
 .empty-tip { font-size: 12.5px; color: var(--fg3); }
 
-.skeleton .thumb, .skeleton .avatar, .skeleton .line {
+.skeleton .thumb, .skeleton .line {
   animation: shimmer 1.5s ease-in-out infinite;
   background: var(--surface);
   border-color: transparent;
@@ -1208,9 +1194,10 @@ select:focus {
 .channel {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 4px 10px 4px 4px;
-  border-radius: 14px;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-left: -10px;
+  border-radius: 12px;
   transition: background-color 0.18s ease;
 }
 .channel:hover { background: var(--surface); }
@@ -2618,10 +2605,6 @@ select:focus {
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0;
-}
-.draft-avatar {
-  background: rgba(255, 159, 10, 0.18) !important;
-  color: var(--amber) !important;
 }
 .draft-pass-pill {
   background: var(--green) !important;

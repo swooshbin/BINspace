@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { store } from '../store';
-import { colorOf, extLabel, fmtDuration, fmtSize, fmtViews, timeAgo } from '../utils';
-import { IconDownload, IconEdit, IconLink, IconTrash, IconExpand, IconClose, IconStar, IconCheck, IconInbox } from '../icons';
+import { extLabel, fmtDuration, fmtSize, fmtViews, timeAgo } from '../utils';
+import { IconDownload, IconEdit, IconLink, IconTrash, IconExpand, IconClose, IconStar, IconCheck } from '../icons';
 import { Thumb, shareUrl } from './VideoCard';
 import { useToast } from './Toast';
 
@@ -120,9 +120,6 @@ export default function WatchPage({
         <div className="watch-bar">
           {isDraft ? (
             <a className="channel" href="#/drafts">
-              <span className="avatar lg draft-avatar">
-                <IconInbox width="18" height="18" />
-              </span>
               <div>
                 <b>草稿箱 · {catName}</b>
                 <small className="muted">返回草稿箱查看全部待审核素材</small>
@@ -130,9 +127,6 @@ export default function WatchPage({
             </a>
           ) : (
             <a className="channel" href={`${base}/${category?.id || 'none'}`}>
-              <span className="avatar lg" style={{ '--dot': colorOf(catName) }}>
-                {catName.slice(0, 1)}
-              </span>
               <div>
                 <b>{catName}</b>
                 <small className="muted">查看同分类全部{isImg ? '图片' : '视频'}</small>

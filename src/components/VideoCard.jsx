@@ -235,9 +235,6 @@ export default function VideoCard({ v, category, activeTags = [], onTagClick, on
     <a className="card" href={`#/watch/${v.id}`}>
       <Thumb v={v} onToggleFav={onToggleFav} />
       <div className="card-meta">
-        <span className="avatar" style={{ '--dot': colorOf(catName) }}>
-          {catName.slice(0, 1)}
-        </span>
         <div className="card-text">
           <h3 title={v.title}>{v.title}</h3>
           <div className="card-foot">

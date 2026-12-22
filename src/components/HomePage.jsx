@@ -213,7 +213,6 @@ export default function HomePage({
               <div className="card skeleton" key={i}>
                 <div className="thumb" />
                 <div className="card-meta">
-                  <span className="avatar" />
                   <div className="card-text">
                     <div className="line" />
                     <div className="line short" />

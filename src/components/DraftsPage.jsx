@@ -146,9 +146,6 @@ function DraftVideoCard({ v, category, isAdmin, selected, busy, onToggleSelect, 
       </div>
 
       <div className="card-meta">
-        <span className="avatar" style={{ '--dot': colorOf(catName) }}>
-          {catName.slice(0, 1)}
-        </span>
         <div className="card-text">
           <a href={`#/watch/${v.id}`}>
             <h3 title={v.title}>{v.title}</h3>
