@@ -22,6 +22,8 @@ const extOf = (name = '', fallback = 'mp4') => {
 };
 
 const FAV_MARKER = '__fav__';
+const DRAFT_MARKER = '__draft__';
+const RESERVED_TAGS = new Set([FAV_MARKER, DRAFT_MARKER]);
 const FAV_TIME_KEY = 'vh-fav-times-v1';
 
 function readFavTimes() {
@@ -42,20 +44,23 @@ function writeFavTime(id, iso) {
 
 const normTags = (t) =>
   Array.isArray(t)
-    ? [...new Set(t.map((x) => String(x || '').trim()).filter((x) => x && x !== FAV_MARKER))].slice(0, 12)
+    ? [...new Set(t.map((x) => String(x || '').trim()).filter((x) => x && !RESERVED_TAGS.has(x)))].slice(0, 12)
     : [];
 
-const withFavMarker = (tags, fav) => {
-  const clean = normTags(tags);
-  return fav ? [...clean, FAV_MARKER] : clean;
+const encodeTags = (tags, { is_favorite = false, is_draft = false } = {}) => {
+  const out = [...normTags(tags)];
+  if (is_favorite) out.push(FAV_MARKER);
+  if (is_draft) out.push(DRAFT_MARKER);
+  return out;
 };
 
-const extractFav = (v) => {
+const extractMeta = (v) => {
   const raw = Array.isArray(v.tags) ? v.tags : [];
-  const is_favorite = Boolean(v.is_favorite) || Boolean(v.favorited_at) || raw.includes(FAV_MARKER);
+  const is_draft = Boolean(v.is_draft) || raw.includes(DRAFT_MARKER);
+  const is_favorite = !is_draft && (Boolean(v.is_favorite) || Boolean(v.favorited_at) || raw.includes(FAV_MARKER));
   const localTs = readFavTimes()[v.id] || null;
   const favorited_at = is_favorite ? localTs || v.favorited_at || v.created_at || new Date().toISOString() : null;
-  return { tags: normTags(raw), is_favorite, favorited_at };
+  return { tags: normTags(raw), is_favorite, favorited_at, is_draft };
 };
 
 /* ----------------------------- Cloud (Supabase) ----------------------------- */
@@ -67,7 +72,7 @@ function createCloudStore() {
     const media_type = v.media_type || (String(v.video_path || '').startsWith('img/') ? 'image' : 'video');
     const video_url = publicUrl(v.video_path);
     const thumb_url = publicUrl(v.thumb_path) || (media_type === 'image' ? video_url : null);
-    return { ...v, media_type, ...extractFav(v), video_url, thumb_url };
+    return { ...v, media_type, ...extractMeta(v), video_url, thumb_url };
   };
 
   function xhrUpload(path, blob, contentType, onProgress) {
@@ -123,7 +128,7 @@ function createCloudStore() {
       check(await sb.from('categories').delete().eq('id', id));
     },
     async uploadVideo(meta, onProgress) {
-      const { file, thumbBlob, media_type = 'video', ...rest } = meta;
+      const { file, thumbBlob, media_type = 'video', is_draft = false, ...rest } = meta;
       const isImg = media_type === 'image';
       const id = uid();
       const ext = extOf(file.name, isImg ? 'png' : 'mp4');
@@ -146,7 +151,7 @@ function createCloudStore() {
           .from('videos')
           .insert({
             ...rest,
-            tags: normTags(rest.tags),
+            tags: encodeTags(rest.tags, { is_draft }),
             id,
             media_type: isImg ? 'image' : 'video',
             video_path: mediaPath,
@@ -158,16 +163,28 @@ function createCloudStore() {
       );
       return mapItem(row);
     },
-    async updateVideo(id, patch, keepFav = false) {
-      const next = patch.tags !== undefined ? { ...patch, tags: withFavMarker(patch.tags, keepFav) } : patch;
+    async updateVideo(id, patch, flags = {}) {
+      const opts = typeof flags === 'boolean' ? { is_favorite: flags } : flags;
+      const next = { ...patch };
+      delete next.is_draft;
+      delete next.is_favorite;
+      if (patch.tags !== undefined || patch.is_draft !== undefined || patch.is_favorite !== undefined) {
+        const is_favorite = patch.is_favorite !== undefined ? Boolean(patch.is_favorite) : Boolean(opts.is_favorite);
+        const is_draft = patch.is_draft !== undefined ? Boolean(patch.is_draft) : Boolean(opts.is_draft);
+        next.tags = encodeTags(patch.tags !== undefined ? patch.tags : opts.tags || [], { is_favorite, is_draft });
+      }
       check(await sb.from('videos').update(next).eq('id', id));
     },
     async toggleFavorite(v, nextFav) {
       const ts = nextFav ? new Date().toISOString() : null;
       writeFavTime(v.id, ts);
-      const dbTags = withFavMarker(v.tags, nextFav);
+      const dbTags = encodeTags(v.tags, { is_favorite: nextFav, is_draft: Boolean(v.is_draft) });
       check(await sb.from('videos').update({ tags: dbTags }).eq('id', v.id));
       return ts;
+    },
+    async approveDraft(v) {
+      const dbTags = encodeTags(v.tags, { is_favorite: Boolean(v.is_favorite), is_draft: false });
+      check(await sb.from('videos').update({ tags: dbTags }).eq('id', v.id));
     },
     async deleteVideo(v) {
       check(await sb.from('videos').delete().eq('id', v.id));
@@ -257,7 +274,7 @@ function createServerStore() {
       return rows.map((v) => ({
         ...v,
         media_type: v.media_type || 'video',
-        ...extractFav(v),
+        ...extractMeta(v),
         thumb_url: v.thumb_url || (v.media_type === 'image' ? v.video_url : null),
       }));
     },
@@ -266,7 +283,7 @@ function createServerStore() {
     renameCategory: (id, name) => api(`/api/categories/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
     deleteCategory: (id) => api(`/api/categories/${id}`, { method: 'DELETE' }),
     async uploadVideo(meta, onProgress) {
-      const { file, thumbBlob, media_type = 'video', ...rest } = meta;
+      const { file, thumbBlob, media_type = 'video', is_draft = false, ...rest } = meta;
       const isImg = media_type === 'image';
       const videoPath = await uploadBlob(
         file,
@@ -285,23 +302,35 @@ function createServerStore() {
         method: 'POST',
         body: JSON.stringify({
           ...rest,
-          tags: normTags(rest.tags),
+          tags: encodeTags(rest.tags, { is_draft }),
           media_type: isImg ? 'image' : 'video',
           video_path: videoPath,
           thumb_path: thumbPath,
         }),
       });
     },
-    updateVideo: (id, patch, keepFav = false) => {
-      const next = patch.tags !== undefined ? { ...patch, tags: withFavMarker(patch.tags, keepFav) } : patch;
+    updateVideo: (id, patch, flags = {}) => {
+      const opts = typeof flags === 'boolean' ? { is_favorite: flags } : flags;
+      const next = { ...patch };
+      delete next.is_draft;
+      delete next.is_favorite;
+      if (patch.tags !== undefined || patch.is_draft !== undefined || patch.is_favorite !== undefined) {
+        const is_favorite = patch.is_favorite !== undefined ? Boolean(patch.is_favorite) : Boolean(opts.is_favorite);
+        const is_draft = patch.is_draft !== undefined ? Boolean(patch.is_draft) : Boolean(opts.is_draft);
+        next.tags = encodeTags(patch.tags !== undefined ? patch.tags : opts.tags || [], { is_favorite, is_draft });
+      }
       return api(`/api/videos/${id}`, { method: 'PATCH', body: JSON.stringify(next) });
     },
     async toggleFavorite(v, nextFav) {
       const ts = nextFav ? new Date().toISOString() : null;
       writeFavTime(v.id, ts);
-      const dbTags = withFavMarker(v.tags, nextFav);
+      const dbTags = encodeTags(v.tags, { is_favorite: nextFav, is_draft: Boolean(v.is_draft) });
       await api(`/api/videos/${v.id}`, { method: 'PATCH', body: JSON.stringify({ tags: dbTags }) });
       return ts;
+    },
+    async approveDraft(v) {
+      const dbTags = encodeTags(v.tags, { is_favorite: Boolean(v.is_favorite), is_draft: false });
+      await api(`/api/videos/${v.id}`, { method: 'PATCH', body: JSON.stringify({ tags: dbTags }) });
     },
     deleteVideo: (v) => api(`/api/videos/${v.id}`, { method: 'DELETE' }),
     incrementViews: (id) => api(`/api/videos/${id}/view`, { method: 'POST' }),
@@ -395,7 +424,7 @@ function createLocalStore() {
           const media_type = v.media_type || 'video';
           const video_url = await blobUrl(v.video_path);
           const thumb_url = (await blobUrl(v.thumb_path)) || (media_type === 'image' ? video_url : null);
-          return { ...v, media_type, ...extractFav(v), video_url, thumb_url };
+          return { ...v, media_type, ...extractMeta(v), video_url, thumb_url };
         })
       );
       return out.sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -419,7 +448,7 @@ function createLocalStore() {
       notify();
     },
     async uploadVideo(meta, onProgress) {
-      const { file, thumbBlob, media_type = 'video', ...rest } = meta;
+      const { file, thumbBlob, media_type = 'video', is_draft = false, ...rest } = meta;
       const id = uid();
       onProgress?.(0.3);
       const prefix = media_type === 'image' ? 'img' : 'v';
@@ -427,7 +456,7 @@ function createLocalStore() {
       if (thumbBlob) await put('blobs', thumbBlob, `t/${id}`);
       const row = {
         ...rest,
-        tags: normTags(rest.tags),
+        tags: encodeTags(rest.tags, { is_draft }),
         id,
         media_type,
         video_path: `${prefix}/${id}`,
@@ -441,9 +470,18 @@ function createLocalStore() {
       notify();
       return row;
     },
-    async updateVideo(id, patch, keepFav = false) {
+    async updateVideo(id, patch, flags = {}) {
+      const opts = typeof flags === 'boolean' ? { is_favorite: flags } : flags;
       const v = await get('videos', id);
-      const next = patch.tags !== undefined ? { ...patch, tags: withFavMarker(patch.tags, keepFav) } : patch;
+      const curMeta = extractMeta(v || {});
+      const next = { ...patch };
+      delete next.is_draft;
+      delete next.is_favorite;
+      if (patch.tags !== undefined || patch.is_draft !== undefined || patch.is_favorite !== undefined) {
+        const is_favorite = patch.is_favorite !== undefined ? Boolean(patch.is_favorite) : Boolean(opts.is_favorite ?? curMeta.is_favorite);
+        const is_draft = patch.is_draft !== undefined ? Boolean(patch.is_draft) : Boolean(opts.is_draft ?? curMeta.is_draft);
+        next.tags = encodeTags(patch.tags !== undefined ? patch.tags : opts.tags || curMeta.tags, { is_favorite, is_draft });
+      }
       await put('videos', { ...v, ...next });
       notify();
     },
@@ -452,10 +490,19 @@ function createLocalStore() {
       writeFavTime(v.id, ts);
       const cur = await get('videos', v.id);
       if (cur) {
-        await put('videos', { ...cur, tags: withFavMarker(cur.tags, nextFav) });
+        const curMeta = extractMeta(cur);
+        await put('videos', { ...cur, tags: encodeTags(curMeta.tags, { is_favorite: nextFav, is_draft: curMeta.is_draft }) });
         notify();
       }
       return ts;
+    },
+    async approveDraft(v) {
+      const cur = await get('videos', v.id);
+      if (cur) {
+        const curMeta = extractMeta(cur);
+        await put('videos', { ...cur, tags: encodeTags(curMeta.tags, { is_favorite: curMeta.is_favorite, is_draft: false }) });
+        notify();
+      }
     },
     async deleteVideo(v) {
       await del('videos', v.id);

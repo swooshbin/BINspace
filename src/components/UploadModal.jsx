@@ -200,6 +200,7 @@ export default function UploadModal({
             description: desc.trim(),
             category_id: effectiveCat,
             tags: it.tags || [],
+            is_draft: true,
             duration: it.meta?.duration || 0,
             width: it.meta?.width || null,
             height: it.meta?.height || null,
@@ -214,7 +215,7 @@ export default function UploadModal({
       }
     }
     setBusy(false);
-    if (ok) toast(`成功上传 ${ok} 个素材`);
+    if (ok) toast(`已上传 ${ok} 个素材到草稿箱，等待管理员审核`);
   };
 
   return (
@@ -297,6 +298,10 @@ export default function UploadModal({
                 <span>已关闭自动识别，可下方手动选择分类与关键词</span>
               )}
             </div>
+          </div>
+
+          <div className="upload-draft-note">
+            新上传的素材将进入「草稿箱」，所有人均可预览，管理员审核通过后显示在视频或图片栏。
           </div>
 
           {items.length > 0 && (

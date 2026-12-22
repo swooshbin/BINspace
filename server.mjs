@@ -390,7 +390,7 @@ const server = http.createServer(async (req, res) => {
       const stat = fs.statSync(path.join(UPLOAD_DIR, videoPath));
       const catId = body.category_id && db.categories.some((c) => c.id === body.category_id) ? body.category_id : null;
       const tags = Array.isArray(body.tags)
-        ? [...new Set(body.tags.map((t) => String(t || '').trim().slice(0, 24)).filter(Boolean))].slice(0, 13)
+        ? [...new Set(body.tags.map((t) => String(t || '').trim().slice(0, 24)).filter(Boolean))].slice(0, 14)
         : [];
       const row = {
         id: crypto.randomUUID(),
@@ -440,7 +440,7 @@ const server = http.createServer(async (req, res) => {
           v.category_id = body.category_id && db.categories.some((c) => c.id === body.category_id) ? body.category_id : null;
         }
         if (body.tags !== undefined && Array.isArray(body.tags)) {
-          v.tags = [...new Set(body.tags.map((t) => String(t || '').trim().slice(0, 24)).filter(Boolean))].slice(0, 13);
+          v.tags = [...new Set(body.tags.map((t) => String(t || '').trim().slice(0, 24)).filter(Boolean))].slice(0, 14);
         }
         saveDb(db);
         broadcast();

@@ -1,13 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { store } from '../store';
 import { colorOf, extLabel, fmtDuration, fmtSize, fmtViews, timeAgo } from '../utils';
-import { IconDownload, IconEdit, IconLink, IconTrash, IconExpand, IconClose, IconStar } from '../icons';
+import { IconDownload, IconEdit, IconLink, IconTrash, IconExpand, IconClose, IconStar, IconCheck, IconInbox } from '../icons';
 import { Thumb, shareUrl } from './VideoCard';
 import { useToast } from './Toast';
 
 const viewed = new Set();
 
-export default function WatchPage({ video, loading, videos, categories, onTagClick, onToggleFav, onEdit, onDelete }) {
+export default function WatchPage({
+  video,
+  loading,
+  videos,
+  categories,
+  isAdmin = false,
+  onTagClick,
+  onToggleFav,
+  onApprove,
+  onReject,
+  onEdit,
+  onDelete,
+}) {
   const toast = useToast();
   const [filter, setFilter] = useState('same');
   const [autoNext, setAutoNext] = useState(() => localStorage.getItem('vh-autonext') !== '0');
@@ -36,17 +48,22 @@ export default function WatchPage({ video, loading, videos, categories, onTagCli
   const catMap = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c])), [categories]);
   const category = video ? catMap[video.category_id] : null;
 
+  const isDraft = Boolean(video?.is_draft);
+
   const upNext = useMemo(() => {
     if (!video) return [];
+    if (isDraft) {
+      return videos.filter((v) => v.id !== video.id && Boolean(v.is_draft));
+    }
     const sameType = videos.filter(
-      (v) => v.id !== video.id && (isImg ? v.media_type === 'image' : v.media_type !== 'image')
+      (v) => v.id !== video.id && !v.is_draft && (isImg ? v.media_type === 'image' : v.media_type !== 'image')
     );
     const same = sameType.filter(
       (v) => (v.category_id || null) === (video.category_id || null) || (!catMap[v.category_id] && !category)
     );
     if (filter === 'same') return same;
     return sameType;
-  }, [videos, video, isImg, filter, catMap, category]);
+  }, [videos, video, isDraft, isImg, filter, catMap, category]);
 
   // 加载中或重定向前不展示报错卡片
   if (!video) {
@@ -95,28 +112,67 @@ export default function WatchPage({ video, loading, videos, categories, onTagCli
           </div>
         )}
 
-        <h1 className="watch-title">{video.title}</h1>
+        <h1 className="watch-title">
+          {isDraft && <span className="watch-draft-badge">草稿待审核</span>}
+          <span>{video.title}</span>
+        </h1>
 
         <div className="watch-bar">
-          <a className="channel" href={`${base}/${category?.id || 'none'}`}>
-            <span className="avatar lg" style={{ '--dot': colorOf(catName) }}>
-              {catName.slice(0, 1)}
-            </span>
-            <div>
-              <b>{catName}</b>
-              <small className="muted">查看同分类全部{isImg ? '图片' : '视频'}</small>
-            </div>
-          </a>
+          {isDraft ? (
+            <a className="channel" href="#/drafts">
+              <span className="avatar lg draft-avatar">
+                <IconInbox width="18" height="18" />
+              </span>
+              <div>
+                <b>草稿箱 · {catName}</b>
+                <small className="muted">返回草稿箱查看全部待审核素材</small>
+              </div>
+            </a>
+          ) : (
+            <a className="channel" href={`${base}/${category?.id || 'none'}`}>
+              <span className="avatar lg" style={{ '--dot': colorOf(catName) }}>
+                {catName.slice(0, 1)}
+              </span>
+              <div>
+                <b>{catName}</b>
+                <small className="muted">查看同分类全部{isImg ? '图片' : '视频'}</small>
+              </div>
+            </a>
+          )}
 
           <div className="watch-actions">
-            <button
-              className={`pill fav-pill ${video.is_favorite ? 'active' : ''}`}
-              onClick={() => onToggleFav?.(video)}
-              aria-pressed={Boolean(video.is_favorite)}
-            >
-              <IconStar filled={Boolean(video.is_favorite)} width="16" height="16" />
-              {video.is_favorite ? '已收藏' : '收藏'}
-            </button>
+            {isDraft ? (
+              isAdmin ? (
+                <>
+                  <button className="pill draft-pass-pill" onClick={() => onApprove?.([video])}>
+                    <IconCheck width="16" height="16" /> 通过
+                  </button>
+                  <button
+                    className="pill danger"
+                    onClick={async () => {
+                      const ok = await onReject?.([video]);
+                      if (ok) location.hash = '#/drafts';
+                    }}
+                  >
+                    <IconClose width="16" height="16" /> 不通过
+                  </button>
+                  <button className="pill" onClick={() => onEdit(video)}>
+                    <IconEdit width="16" height="16" /> 编辑
+                  </button>
+                </>
+              ) : (
+                <span className="readonly-pill">草稿预览 · 审核通过后可编辑</span>
+              )
+            ) : (
+              <button
+                className={`pill fav-pill ${video.is_favorite ? 'active' : ''}`}
+                onClick={() => onToggleFav?.(video)}
+                aria-pressed={Boolean(video.is_favorite)}
+              >
+                <IconStar filled={Boolean(video.is_favorite)} width="16" height="16" />
+                {video.is_favorite ? '已收藏' : '收藏'}
+              </button>
+            )}
             {isImg && (
               <button className="pill" onClick={() => setLightbox(true)}>
                 <IconExpand width="16" height="16" /> 放大
@@ -131,12 +187,16 @@ export default function WatchPage({ video, loading, videos, categories, onTagCli
             <a className="pill" href={video.video_url} download={video.title} target="_blank" rel="noreferrer">
               <IconDownload width="16" height="16" /> {isImg ? '下载原图' : '下载'}
             </a>
-            <button className="pill" onClick={() => onEdit(video)}>
-              <IconEdit width="16" height="16" /> 编辑
-            </button>
-            <button className="pill danger" onClick={() => onDelete(video)}>
-              <IconTrash width="16" height="16" /> 删除
-            </button>
+            {!isDraft && (
+              <>
+                <button className="pill" onClick={() => onEdit(video)}>
+                  <IconEdit width="16" height="16" /> 编辑
+                </button>
+                <button className="pill danger" onClick={() => onDelete(video)}>
+                  <IconTrash width="16" height="16" /> 删除
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -172,7 +232,12 @@ export default function WatchPage({ video, loading, videos, categories, onTagCli
               ))}
             </div>
           )}
-          <p className="desc-text">{video.description || '暂无素材描述，点击上方「编辑」补充说明。'}</p>
+          <p className="desc-text">
+            {video.description ||
+              (isDraft && !isAdmin
+                ? '暂无素材描述（草稿箱素材待管理员审核通过后可编辑）。'
+                : '暂无素材描述，点击上方「编辑」补充说明。')}
+          </p>
           <div className="specs">
             {isImg ? (
               <div>
@@ -203,14 +268,18 @@ export default function WatchPage({ video, loading, videos, categories, onTagCli
 
       <aside className="watch-side">
         <div className="side-head">
-          <div className="segmented" role="tablist">
-            <button className={filter === 'same' ? 'active' : ''} onClick={() => setFilter('same')}>
-              同分类 · {catName}
-            </button>
-            <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
-              全部{isImg ? '图片' : '视频'}
-            </button>
-          </div>
+          {isDraft ? (
+            <strong className="side-draft-title">其他待审核草稿 ({upNext.length})</strong>
+          ) : (
+            <div className="segmented" role="tablist">
+              <button className={filter === 'same' ? 'active' : ''} onClick={() => setFilter('same')}>
+                同分类 · {catName}
+              </button>
+              <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
+                全部{isImg ? '图片' : '视频'}
+              </button>
+            </div>
+          )}
           {!isImg && (
             <label className="toggle" title="播放结束后自动播放下一个">
               <span>连播</span>
@@ -220,7 +289,9 @@ export default function WatchPage({ video, loading, videos, categories, onTagCli
           )}
         </div>
 
-        {upNext.length === 0 && <p className="muted pad">该分类下暂无其他{isImg ? '图片' : '视频'}</p>}
+        {upNext.length === 0 && (
+          <p className="muted pad">{isDraft ? '草稿箱内暂无其他待审核素材' : `该分类下暂无其他${isImg ? '图片' : '视频'}`}</p>
+        )}
         <div className="side-list">
           {upNext.map((v) => (
             <a key={v.id} className="side-item" href={`#/watch/${v.id}`}>

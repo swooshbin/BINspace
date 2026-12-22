@@ -9,6 +9,7 @@ import {
   IconFolder,
   IconCloud,
   IconStar,
+  IconInbox,
   Logo,
   IconMenu,
 } from '../icons';
@@ -155,6 +156,7 @@ export default function Sidebar({
   const videoCats = categories.filter((c) => c.kind === 'video');
   const imageCats = categories.filter((c) => c.kind === 'image');
   const favCounts = counts.fav || { all: 0, image: 0, video: 0 };
+  const draftCounts = counts.draft || { all: 0, image: 0, video: 0 };
 
   if (mode === 'mini')
     return (
@@ -186,6 +188,14 @@ export default function Sidebar({
         >
           <IconImage />
           <span>图片类</span>
+        </a>
+        <a
+          className={`rail-item ${activePage === 'drafts' ? 'active' : ''}`}
+          href="#/drafts"
+          title={`草稿箱 (${draftCounts.all || 0})`}
+        >
+          <IconInbox />
+          <span>草稿箱</span>
         </a>
         <div className="rail-cats">
           {(activeKind === 'image' ? imageCats : videoCats).map((c) => (
@@ -269,6 +279,17 @@ export default function Sidebar({
         activeCat={activeCat}
         actions={actions}
       />
+
+      {/* 底部草稿箱：只显示数量，不展开条目 */}
+      <div className="sb-section">
+        <div className="sb-list">
+          <a className={`sb-item ${activePage === 'drafts' ? 'active' : ''}`} href="#/drafts">
+            <IconInbox width="18" height="18" />
+            <span className="sb-label">草稿箱</span>
+            <span className="sb-count">{draftCounts.all || 0}</span>
+          </a>
+        </div>
+      </div>
 
       <div className="sb-foot">
         <div className={`mode ${isCloud ? 'cloud' : 'local'}`}>

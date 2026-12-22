@@ -181,6 +181,22 @@ export const IconStar = ({ filled = false, ...props }) => (
   </svg>
 );
 
+export const IconInbox = S(
+  <>
+    <path d="M4 13V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7" />
+    <path d="M3 13h5l2 3h4l2-3h5v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </>
+);
+
+export const IconCheck = S(<path d="m5 12.5 4.5 4.5L19 7.5" />);
+
+export const IconShield = S(
+  <>
+    <path d="M12 3 5 6v5.5c0 4.5 3 8.1 7 9.5 4-1.4 7-5 7-9.5V6z" />
+    <path d="m9.2 12 2 2 3.8-4" />
+  </>
+);
+
 export const Logo = ({ size = 28, className = '' }) => (
   <img
     className={`brand-logo ${className}`.trim()}

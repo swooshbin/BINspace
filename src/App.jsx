@@ -6,6 +6,7 @@ import Sidebar from './components/Sidebar';
 import BrandHome from './components/BrandHome';
 import HomePage from './components/HomePage';
 import FavoritesPage from './components/FavoritesPage';
+import DraftsPage from './components/DraftsPage';
 import WatchPage from './components/WatchPage';
 import UploadModal from './components/UploadModal';
 import EditModal from './components/EditModal';
@@ -31,6 +32,10 @@ function parseHash(h) {
   if (p[0] === 'favorites') {
     const filter = p[1] === 'image' || p[1] === 'video' ? p[1] : 'all';
     return { page: 'favorites', filter, tags };
+  }
+  if (p[0] === 'drafts') {
+    const filter = p[1] === 'image' || p[1] === 'video' ? p[1] : 'all';
+    return { page: 'drafts', filter, tags };
   }
   if (p[0] === 'videos') return { page: 'browse', kind: 'video', cat: p[1] || 'all', tags };
   if (p[0] === 'images') return { page: 'browse', kind: 'image', cat: p[1] || 'all', tags };
@@ -73,12 +78,17 @@ export default function App() {
   const [editing, setEditing] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('vh-theme-v3') || 'dark');
+  const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('vh-admin-mode-v1') === '1');
   const [lastBrowse, setLastBrowse] = useState('#/videos');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('vh-theme-v3', theme);
   }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem('vh-admin-mode-v1', isAdmin ? '1' : '0');
+  }, [isAdmin]);
 
   const refresh = useCallback(async () => {
     try {
@@ -137,6 +147,8 @@ export default function App() {
       setLastBrowse(resolvedRoute.cat === 'all' ? base : `${base}/${resolvedRoute.cat}`);
     } else if (resolvedRoute.page === 'favorites') {
       setLastBrowse(resolvedRoute.filter === 'all' ? '#/favorites' : `#/favorites/${resolvedRoute.filter}`);
+    } else if (resolvedRoute.page === 'drafts') {
+      setLastBrowse(resolvedRoute.filter === 'all' ? '#/drafts' : `#/drafts/${resolvedRoute.filter}`);
     } else if (resolvedRoute.page === 'brand') {
       setLastBrowse('#/');
     }
@@ -182,11 +194,23 @@ export default function App() {
     };
   }, [toast]);
 
+  const publishedItems = useMemo(() => items.filter((v) => !v.is_draft), [items]);
+
   const counts = useMemo(() => {
-    const out = { video: { all: 0, none: 0 }, image: { all: 0, none: 0 }, fav: { all: 0, image: 0, video: 0 } };
+    const out = {
+      video: { all: 0, none: 0 },
+      image: { all: 0, none: 0 },
+      fav: { all: 0, image: 0, video: 0 },
+      draft: { all: 0, image: 0, video: 0 },
+    };
     const catById = new Map(categories.map((c) => [c.id, c]));
     for (const v of items) {
       const k = v.media_type === 'image' ? 'image' : 'video';
+      if (v.is_draft) {
+        out.draft.all++;
+        out.draft[k]++;
+        continue;
+      }
       out[k].all++;
       if (v.is_favorite) {
         out.fav.all++;
@@ -235,6 +259,7 @@ export default function App() {
       }
     },
     async deleteVideo(v) {
+      if (v.is_draft && !isAdmin) return toast('草稿箱素材需管理员权限操作', 'error');
       const noun = v.media_type === 'image' ? '图片' : '视频';
       if (!confirm(`确定删除${noun}「${v.title}」？此操作不可恢复。`)) return;
       try {
@@ -251,7 +276,12 @@ export default function App() {
     async saveVideo(id, patch) {
       try {
         const cur = items.find((x) => x.id === id);
-        await store.updateVideo(id, patch, Boolean(cur?.is_favorite));
+        if (cur?.is_draft && !isAdmin) return toast('草稿箱素材需管理员审核通过后方可编辑', 'error');
+        await store.updateVideo(id, patch, {
+          is_favorite: Boolean(cur?.is_favorite),
+          is_draft: Boolean(cur?.is_draft),
+          tags: cur?.tags || [],
+        });
         toast('更改已保存');
         setEditing(null);
         refresh();
@@ -260,6 +290,7 @@ export default function App() {
       }
     },
     async toggleFavorite(v) {
+      if (v.is_draft) return toast('草稿箱素材通过审核后即可收藏', 'error');
       const nextFav = !v.is_favorite;
       const prevFav = Boolean(v.is_favorite);
       const prevTs = v.favorited_at || null;
@@ -276,6 +307,69 @@ export default function App() {
           list.map((it) => (it.id === v.id ? { ...it, is_favorite: prevFav, favorited_at: prevTs } : it))
         );
         toast(`收藏操作失败：${e.message}`, 'error');
+      }
+    },
+    async approveDrafts(targets) {
+      if (!isAdmin || !targets.length) return false;
+      const ids = new Set(targets.map((t) => t.id));
+      setItems((list) => list.map((it) => (ids.has(it.id) ? { ...it, is_draft: false } : it)));
+      try {
+        await Promise.all(targets.map((v) => store.approveDraft(v)));
+        toast(targets.length === 1 ? '审核通过，已发布至图片/视频栏' : `已批量通过 ${targets.length} 个素材并发布`);
+        refresh();
+        return true;
+      } catch (e) {
+        toast(`审核通过失败：${e.message}`, 'error');
+        refresh();
+        return false;
+      }
+    },
+    async rejectDrafts(targets) {
+      if (!isAdmin || !targets.length) return false;
+      const msg =
+        targets.length === 1
+          ? `确定不通过草稿「${targets[0].title}」？\n将从草稿箱删除并清理云端文件，此操作不可恢复。`
+          : `确定不通过选中的 ${targets.length} 个草稿？\n将从草稿箱批量删除并清理云端文件，此操作不可恢复。`;
+      if (!confirm(msg)) return false;
+      try {
+        await Promise.all(targets.map((v) => store.deleteVideo(v)));
+        const ids = new Set(targets.map((t) => t.id));
+        setItems((list) => list.filter((it) => !ids.has(it.id)));
+        toast(targets.length === 1 ? '已不通过并移除该草稿' : `已不通过并移除 ${targets.length} 个草稿`);
+        refresh();
+        return true;
+      } catch (e) {
+        toast(`操作失败：${e.message}`, 'error');
+        refresh();
+        return false;
+      }
+    },
+    async batchUpdateDrafts(targets, { videoCat, imageCat, tagMode, tags, updateDesc, description }) {
+      if (!isAdmin || !targets.length) return;
+      try {
+        await Promise.all(
+          targets.map((v) => {
+            const isImg = v.media_type === 'image';
+            const patch = {};
+            const chosenCat = isImg ? imageCat : videoCat;
+            if (chosenCat !== '__keep__') patch.category_id = chosenCat || null;
+            if (updateDesc) patch.description = description;
+            if (tagMode === 'append' && tags.length) {
+              patch.tags = [...new Set([...(v.tags || []), ...tags])].slice(0, 12);
+            } else if (tagMode === 'replace') {
+              patch.tags = tags;
+            }
+            return store.updateVideo(v.id, patch, {
+              is_favorite: Boolean(v.is_favorite),
+              is_draft: true,
+              tags: v.tags || [],
+            });
+          })
+        );
+        toast(`已批量更新 ${targets.length} 个草稿`);
+        refresh();
+      } catch (e) {
+        toast(`批量编辑失败：${e.message}`, 'error');
       }
     },
   };
@@ -302,6 +396,8 @@ export default function App() {
       ? 'brand'
       : resolvedRoute.page === 'favorites'
       ? 'favorites'
+      : resolvedRoute.page === 'drafts'
+      ? 'drafts'
       : activeKind;
 
   const openUpload = (preferKind) => {
@@ -379,7 +475,7 @@ export default function App() {
         {resolvedRoute.page === 'brand' ? (
           <BrandHome
             loading={loading}
-            items={items}
+            items={publishedItems}
             categories={categories}
             counts={counts}
             q={q}
@@ -396,7 +492,7 @@ export default function App() {
           <FavoritesPage
             filter={resolvedRoute.filter || 'all'}
             loading={loading}
-            items={items}
+            items={publishedItems}
             categories={categories}
             counts={counts}
             activeTags={resolvedRoute.tags || []}
@@ -407,6 +503,23 @@ export default function App() {
             onEdit={setEditing}
             onDelete={actions.deleteVideo}
           />
+        ) : resolvedRoute.page === 'drafts' ? (
+          <DraftsPage
+            filter={resolvedRoute.filter || 'all'}
+            loading={loading}
+            items={items}
+            categories={categories}
+            counts={counts}
+            isAdmin={isAdmin}
+            onToggleAdmin={setIsAdmin}
+            q={q}
+            clearSearch={() => setQ('')}
+            onApprove={actions.approveDrafts}
+            onReject={actions.rejectDrafts}
+            onEdit={(v) => isAdmin && setEditing(v)}
+            onBatchSave={actions.batchUpdateDrafts}
+            onUpload={openUpload}
+          />
         ) : isWatch ? (
           <WatchPage
             key={resolvedRoute.id}
@@ -414,16 +527,19 @@ export default function App() {
             loading={loading}
             videos={items}
             categories={categories}
+            isAdmin={isAdmin}
             onTagClick={jumpToTag}
             onToggleFav={actions.toggleFavorite}
-            onEdit={setEditing}
+            onApprove={actions.approveDrafts}
+            onReject={actions.rejectDrafts}
+            onEdit={(v) => (!v.is_draft || isAdmin) && setEditing(v)}
             onDelete={actions.deleteVideo}
           />
         ) : (
           <HomePage
             kind={resolvedRoute.kind}
             loading={loading}
-            items={items}
+            items={publishedItems}
             categories={categories}
             counts={counts}
             cat={resolvedRoute.cat}
