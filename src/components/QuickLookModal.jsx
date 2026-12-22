@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import AppleDocViewer from './AppleDocViewer';
-import { fetchAndParseDocument, getCachedDoc } from '../docParser';
+import { fetchAndParseDocument, getCachedDoc, getFileExt } from '../docParser';
 
 /** Apple Quick Look 风格快速文档预览弹层（点击任意提示词卡片的「快速预览」即可 0 跳转展开） */
 export default function QuickLookModal({ item, categoryName = '', localDoc = null, onClose }) {
@@ -25,7 +25,7 @@ export default function QuickLookModal({ item, categoryName = '', localDoc = nul
     let alive = true;
     setLoading(true);
     setError('');
-    fetchAndParseDocument(item.video_url, item.title, '')
+    fetchAndParseDocument(item.video_url, item.title, getFileExt(item.video_path))
       .then((parsed) => {
         if (alive) setDoc(parsed);
       })

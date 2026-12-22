@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { store } from '../store';
 import { extLabel, fmtDuration, fmtSize, fmtViews, kindBaseHash, kindLabel, mediaKindOf, timeAgo } from '../utils';
-import { fetchAndParseDocument, getCachedDoc } from '../docParser';
+import { fetchAndParseDocument, getCachedDoc, getFileExt } from '../docParser';
 import { IconDownload, IconEdit, IconLink, IconTrash, IconExpand, IconClose, IconStar, IconCheck } from '../icons';
 import { Thumb, shareUrl } from './VideoCard';
 import AppleDocViewer from './AppleDocViewer';
@@ -61,7 +61,7 @@ export default function WatchPage({
     let alive = true;
     setDocLoading(true);
     setDocError('');
-    fetchAndParseDocument(video.video_url, video.title)
+    fetchAndParseDocument(video.video_url, video.title, getFileExt(video.video_path))
       .then((d) => {
         if (alive) setParsedDoc(d);
       })

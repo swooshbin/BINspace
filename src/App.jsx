@@ -159,24 +159,26 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [resolvedRoute.page, resolvedRoute.kind, resolvedRoute.cat, resolvedRoute.filter, resolvedRoute.id]);
 
-  // 全局拖拽上传（支持视频与图片）
+  // 全局拖拽上传（支持视频、图片与全部文本文档；上传弹窗已打开时交由弹窗内拖拽区处理）
   const dragDepth = useRef(0);
+  const uploadOpenRef = useRef(false);
+  uploadOpenRef.current = Boolean(upload);
   useEffect(() => {
     const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
     const enter = (e) => {
-      if (!hasFiles(e)) return;
+      if (uploadOpenRef.current || !hasFiles(e)) return;
       e.preventDefault();
       dragDepth.current++;
       setDragging(true);
     };
-    const over = (e) => hasFiles(e) && e.preventDefault();
+    const over = (e) => !uploadOpenRef.current && hasFiles(e) && e.preventDefault();
     const leave = (e) => {
-      if (!hasFiles(e)) return;
+      if (uploadOpenRef.current || !hasFiles(e)) return;
       dragDepth.current = Math.max(0, dragDepth.current - 1);
       if (!dragDepth.current) setDragging(false);
     };
     const drop = (e) => {
-      if (!hasFiles(e)) return;
+      if (uploadOpenRef.current || !hasFiles(e)) return;
       e.preventDefault();
       dragDepth.current = 0;
       setDragging(false);

@@ -84,6 +84,7 @@ function renderInlineTokens(text, searchQuery = '', highlightVars = true) {
 
 function CodeBlockCard({ lang, code, searchQuery, onCopy }) {
   const [copied, setCopied] = useState(false);
+  const highlightVars = !lang || /^(prompt|prompts|text|txt)$/i.test(lang);
   const handleCopy = () => {
     navigator.clipboard.writeText(code).then(() => {
       setCopied(true);
@@ -101,7 +102,7 @@ function CodeBlockCard({ lang, code, searchQuery, onCopy }) {
         </button>
       </div>
       <pre className="ap-code-pre">
-        <code>{renderInlineTokens(code, searchQuery, false)}</code>
+        <code>{renderInlineTokens(code, searchQuery, highlightVars)}</code>
       </pre>
     </div>
   );
@@ -433,18 +434,31 @@ function TableBody({ text, delimiter, searchQuery }) {
   );
 }
 
-/** 源码视图（带等宽行号） */
-function SourceBody({ text, searchQuery }) {
-  const lines = useMemo(() => text.replace(/\r\n/g, '\n').split('\n'), [text]);
+/** 源码视图（带等宽行号，超大文档按需展开） */
+function SourceBody({ text, searchQuery, expanded, onExpand }) {
+  const allLines = useMemo(() => text.replace(/\r\n/g, '\n').split('\n'), [text]);
+  const limit = expanded ? allLines.length : 1500;
+  const shown = allLines.slice(0, limit);
+  const hiddenCount = allLines.length - shown.length;
   return (
-    <div className="ap-source">
-      {lines.map((line, idx) => (
-        <div key={idx} className="ap-source-line">
-          <span className="ap-ln">{idx + 1}</span>
-          <span className="ap-lc">{line ? renderInlineTokens(line, searchQuery, false) : '\u00a0'}</span>
+    <>
+      <div className="ap-source">
+        {shown.map((line, idx) => (
+          <div key={idx} className="ap-source-line">
+            <span className="ap-ln">{idx + 1}</span>
+            <span className="ap-lc">{line ? renderInlineTokens(line, searchQuery, false) : '\u00a0'}</span>
+          </div>
+        ))}
+      </div>
+      {hiddenCount > 0 && (
+        <div className="ap-expand-bar">
+          <span>还有 {hiddenCount.toLocaleString()} 行未展开（点击顶部「复制全文」已包含完整内容）</span>
+          <button type="button" className="btn sm" onClick={onExpand}>
+            展开全部源码
+          </button>
         </div>
-      ))}
-    </div>
+      )}
+    </>
   );
 }
 
@@ -474,6 +488,7 @@ export default function AppleDocViewer({
   const [progress, setProgress] = useState(0);
   const [copiedAll, setCopiedAll] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [showFullDoc, setShowFullDoc] = useState(false);
 
   const scrollRef = useRef(null);
   const aaRef = useRef(null);
@@ -481,8 +496,15 @@ export default function AppleDocViewer({
   const format = doc?.format || 'text';
   const isPdf = format === 'pdf';
   const text = doc?.text || '';
+  const PREVIEW_CHAR_LIMIT = 100000;
+  const isTruncated = !showFullDoc && text.length > PREVIEW_CHAR_LIMIT;
+  const visibleText = isTruncated ? text.slice(0, PREVIEW_CHAR_LIMIT) : text;
   const headings = doc?.headings || [];
   const hasToc = !isPdf && !compact && viewMode === 'read' && headings.length >= 2;
+
+  useEffect(() => {
+    setShowFullDoc(false);
+  }, [doc]);
 
   useEffect(() => {
     if (headings.length) setActiveHeading(headings[0].id);
@@ -756,7 +778,12 @@ export default function AppleDocViewer({
       {isPdf ? (
         <div className="ap-pdf-stage">
           {pdfSrc ? (
-            <iframe title={title || 'PDF 预览'} src={pdfSrc} className="ap-pdf-frame" />
+            <>
+              <iframe title={title || 'PDF 预览'} src={`${pdfSrc}#view=FitH`} className="ap-pdf-frame" />
+              <a className="ap-pdf-open-pill" href={pdfSrc} target="_blank" rel="noreferrer">
+                新窗口打开 PDF
+              </a>
+            </>
           ) : (
             <div className="ap-empty">无法加载 PDF 预览</div>
           )}
@@ -793,17 +820,33 @@ export default function AppleDocViewer({
               {compact && doc?.parseWarning && <div className="ap-warn">{doc.parseWarning}</div>}
 
               {!text.trim() ? (
-                <div className="ap-empty">文档暂无文本内容</div>
+                <div className="ap-empty">
+                  <p>{doc?.parseWarning ? '当前格式未能提取纯文本，可点击右上角下载原文档查看。' : '文档暂无文本内容'}</p>
+                </div>
               ) : viewMode === 'source' ? (
-                <SourceBody text={text} searchQuery={searchQ} />
+                <SourceBody
+                  text={text}
+                  searchQuery={searchQ}
+                  expanded={showFullDoc}
+                  onExpand={() => setShowFullDoc(true)}
+                />
               ) : format === 'markdown' ? (
-                <MarkdownBody text={text} searchQuery={searchQ} onToast={toast} />
+                <MarkdownBody text={visibleText} searchQuery={searchQ} onToast={toast} />
               ) : format === 'csv' || format === 'tsv' ? (
-                <TableBody text={text} delimiter={format === 'tsv' ? '\t' : ','} searchQuery={searchQ} />
+                <TableBody text={visibleText} delimiter={format === 'tsv' ? '\t' : ','} searchQuery={searchQ} />
               ) : format === 'json' || format === 'code' ? (
-                <CodeBlockCard lang={extUpper} code={text} searchQuery={searchQ} onCopy={toast} />
+                <CodeBlockCard lang={extUpper} code={visibleText} searchQuery={searchQ} onCopy={toast} />
               ) : (
-                <PlainPromptBody text={text} searchQuery={searchQ} />
+                <PlainPromptBody text={visibleText} searchQuery={searchQ} />
+              )}
+
+              {viewMode !== 'source' && isTruncated && (
+                <div className="ap-expand-bar">
+                  <span>为保持流畅体验，当前已展示前 {(PREVIEW_CHAR_LIMIT / 1000).toFixed(0)}k 字符（复制全文包含 100% 完整文档）</span>
+                  <button type="button" className="btn sm" onClick={() => setShowFullDoc(true)}>
+                    展开剩余全文
+                  </button>
+                </div>
               )}
             </article>
           </div>

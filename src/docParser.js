@@ -1,36 +1,48 @@
-// 通用文本文档本地实时解析器：支持 UTF-8 / GB18030 / UTF-16 自动解码、Markdown、TXT、JSON、CSV/TSV、YAML、代码、DOCX、RTF、PDF
-// 全部在浏览器本地零延迟完成，无需后端服务。
+// 通用文本文档本地实时解析器：
+// 支持 UTF-8 / GB18030 / UTF-16 自动解码，支持 Markdown、TXT、DOCX、DOC、RTF、ODT、PDF、
+// JSON、CSV/TSV、YAML、XML、HTML、XLSX/PPTX/EPUB 与各类代码/脚本/无后缀文本文件。
+// 全部在浏览器本地零延迟完成，带超时与容错兜底，绝不阻塞上传。
 
 const TEXT_EXTS = new Set([
-  'txt', 'md', 'markdown', 'mdx', 'prompt', 'prompts', 'text', 'log', 'rst', 'org', 'adoc',
-  'json', 'jsonl', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'ini', 'cfg', 'conf', 'env',
-  'html', 'htm', 'css', 'scss', 'less', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx',
-  'py', 'rb', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'cpp', 'h', 'hpp', 'cs', 'php',
-  'sh', 'bash', 'zsh', 'ps1', 'bat', 'sql', 'graphql', 'gql', 'tex', 'srt', 'vtt', 'svg',
+  'txt', 'md', 'markdown', 'mdx', 'prompt', 'prompts', 'text', 'log', 'rst', 'org', 'adoc', 'nfo',
+  'json', 'jsonl', 'ndjson', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'ini', 'cfg', 'conf', 'env',
+  'properties', 'html', 'htm', 'mhtml', 'mht', 'css', 'scss', 'less', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx',
+  'vue', 'svelte', 'astro', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'cpp', 'h', 'hpp', 'cs', 'php',
+  'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'sql', 'graphql', 'gql', 'prisma', 'tex', 'bib',
+  'srt', 'vtt', 'ass', 'ssa', 'sub', 'lrc', 'diff', 'patch', 'dockerfile', 'gitignore', 'editorconfig',
 ]);
 
-const RICH_DOC_EXTS = new Set(['docx', 'rtf', 'pdf', 'doc', 'odt']);
+const RICH_DOC_EXTS = new Set(['docx', 'docm', 'dotx', 'rtf', 'pdf', 'doc', 'wps', 'odt', 'xlsx', 'pptx', 'epub', 'pages']);
 
 export const ALL_DOC_EXTS = new Set([...TEXT_EXTS, ...RICH_DOC_EXTS]);
 
+const KNOWN_BINARY_EXTS = new Set([
+  'exe', 'dll', 'so', 'dylib', 'dmg', 'iso', 'img', 'bin', 'msi', 'apk', 'ipa', 'deb', 'rpm',
+  'zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'wma',
+  'psd', 'ai', 'sketch', 'fig', 'blend', 'fbx', 'obj', 'glb', 'gltf', 'ttf', 'otf', 'woff', 'woff2',
+]);
+
 export const DOC_ACCEPT_ATTR = [
-  '.txt', '.md', '.markdown', '.mdx', '.prompt', '.prompts', '.doc', '.docx', '.pdf', '.rtf', '.odt',
-  '.json', '.jsonl', '.yaml', '.yml', '.toml', '.csv', '.tsv', '.xml', '.html', '.htm',
-  '.log', '.ini', '.cfg', '.conf', '.sql', '.py', '.js', '.jsx', '.ts', '.tsx', '.css',
-  '.sh', '.tex', '.srt', '.vtt',
+  '.txt', '.md', '.markdown', '.mdx', '.prompt', '.prompts', '.doc', '.docx', '.docm', '.pdf', '.rtf', '.odt', '.wps',
+  '.xlsx', '.pptx', '.epub', '.pages', '.json', '.jsonl', '.yaml', '.yml', '.toml', '.csv', '.tsv', '.xml',
+  '.html', '.htm', '.log', '.ini', '.cfg', '.conf', '.sql', '.py', '.js', '.jsx', '.ts', '.tsx', '.css',
+  '.sh', '.tex', '.srt', '.vtt', '.ass', '.lrc',
   'text/*', 'application/pdf', 'application/json', 'application/xml', 'application/rtf',
   'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ].join(',');
 
 export function getFileExt(name = '') {
-  const m = /\.([a-z0-9]+)(?:\?.*)?$/i.exec(name || '');
+  const clean = String(name || '').split(/[?#]/)[0];
+  const base = clean.split(/[/\\]/).pop() || '';
+  const m = /\.([a-z0-9]{1,12})$/i.exec(base);
   return m ? m[1].toLowerCase() : '';
 }
 
 export function isDocumentFile(file) {
   if (!file) return false;
-  const ext = getFileExt(file.name);
-  if (ALL_DOC_EXTS.has(ext) && ext !== 'svg') return true;
+  const name = file.name || '';
+  const ext = getFileExt(name);
+  if (ALL_DOC_EXTS.has(ext)) return true;
   const type = (file.type || '').toLowerCase();
   if (type.startsWith('text/')) return true;
   if (
@@ -39,11 +51,23 @@ export function isDocumentFile(file) {
     type === 'application/xml' ||
     type === 'application/rtf' ||
     type === 'application/msword' ||
-    type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    type.includes('wordprocessingml') ||
+    type.includes('spreadsheetml') ||
+    type.includes('presentationml') ||
+    type.includes('opendocument') ||
     type === 'application/x-yaml' ||
-    type === 'application/javascript'
+    type === 'application/javascript' ||
+    type === 'application/typescript'
   ) {
     return true;
+  }
+  // 无后缀文本文件（如 README / LICENSE / prompt）也允许直接作为提示词文档拖入
+  if (!ext && !type.startsWith('image/') && !type.startsWith('video/') && !type.startsWith('audio/')) {
+    return file.size <= 10 * 1024 * 1024;
+  }
+  if (ext && !KNOWN_BINARY_EXTS.has(ext) && !type.startsWith('image/') && !type.startsWith('video/') && !type.startsWith('audio/')) {
+    // 未知小文本类后缀（如 .prompt2 / .v1 / .tpl）同样允许
+    return !/\.(png|jpe?g|webp|gif|avif|bmp|svg|mp4|mov|webm|mkv|m4v|ogv|avi)$/i.test(name) && file.size <= 5 * 1024 * 1024;
   }
   return false;
 }
@@ -82,11 +106,21 @@ export function decodeTextBuffer(buffer) {
   }
 }
 
-/** 纯浏览器原生 ZIP 解压（使用 DecompressionStream('deflate-raw')，零第三方依赖）提取 DOCX 内指定 XML */
-async function readZipEntryText(buffer, targetPath) {
+/** 无背压死锁的原生 deflate-raw 解压（支持任意体积 DOCX / XLSX / PPTX / ODT） */
+async function inflateRawBytes(slice) {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('当前浏览器不支持原生 ZIP 解压');
+  }
+  const stream = new Blob([slice]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return await new Response(stream).arrayBuffer();
+}
+
+/** 纯浏览器原生 ZIP 列表与读取器（支持大小写不敏感与批量匹配） */
+async function readZipEntries(buffer, matcher) {
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
-  // 从末尾查找 End of Central Directory (0x06054b50)
+  if (bytes.length < 22) throw new Error('文件过小，不是有效的压缩文档');
+
   const minOffset = Math.max(0, bytes.length - 65558);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= minOffset; i--) {
@@ -95,11 +129,12 @@ async function readZipEntryText(buffer, targetPath) {
       break;
     }
   }
-  if (eocd < 0) throw new Error('无效的 ZIP/DOCX 文件结构');
+  if (eocd < 0) throw new Error('无效的 ZIP/Office 文档结构');
 
   const cdCount = view.getUint16(eocd + 10, true);
   let cdOff = view.getUint32(eocd + 16, true);
   const dec = new TextDecoder('utf-8');
+  const results = [];
 
   for (let idx = 0; idx < cdCount; idx++) {
     if (cdOff + 46 > bytes.length || view.getUint32(cdOff, true) !== 0x02014b50) break;
@@ -109,123 +144,273 @@ async function readZipEntryText(buffer, targetPath) {
     const extraLen = view.getUint16(cdOff + 30, true);
     const commentLen = view.getUint16(cdOff + 32, true);
     const localOff = view.getUint32(cdOff + 42, true);
-    const name = dec.decode(bytes.subarray(cdOff + 46, cdOff + 46 + nameLen));
+    const rawName = dec.decode(bytes.subarray(cdOff + 46, cdOff + 46 + nameLen));
+    const normName = rawName.replace(/^\/+/, '').replace(/\\/g, '/');
     cdOff += 46 + nameLen + extraLen + commentLen;
 
-    if (name !== targetPath) continue;
+    if (!matcher(normName.toLowerCase())) continue;
 
-    if (view.getUint32(localOff, true) !== 0x04034b50) throw new Error('DOCX 条目头损坏');
+    if (localOff + 30 > bytes.length || view.getUint32(localOff, true) !== 0x04034b50) continue;
     const lNameLen = view.getUint16(localOff + 26, true);
     const lExtraLen = view.getUint16(localOff + 28, true);
     const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    if (dataStart + compSize > bytes.length) continue;
     const slice = bytes.subarray(dataStart, dataStart + compSize);
 
+    let text = '';
     if (method === 0) {
-      return dec.decode(slice);
+      text = dec.decode(slice);
+    } else if (method === 8) {
+      const ab = await inflateRawBytes(slice);
+      text = dec.decode(ab);
+    } else {
+      continue;
     }
-    if (method === 8) {
-      if (typeof DecompressionStream === 'undefined') {
-        throw new Error('当前浏览器不支持原生 DOCX 解压');
-      }
-      const ds = new DecompressionStream('deflate-raw');
-      const writer = ds.writable.getWriter();
-      writer.write(slice);
-      writer.close();
-      const ab = await new Response(ds.readable).arrayBuffer();
-      return dec.decode(ab);
-    }
-    throw new Error(`不支持的 DOCX 压缩方式 (${method})`);
+    results.push({ name: normName, text });
   }
-  return null;
+  return results;
 }
 
-/** 将 DOCX word/document.xml 转换为结构化 Markdown，保留标题层级、加粗、斜体、列表与表格 */
+/** 递归将 DOCX word/document.xml（含 sdt 内容控件、超链接、修订插入、表格、列表）转换为结构化 Markdown */
 async function parseDocxToMarkdown(buffer) {
-  const xmlText = await readZipEntryText(buffer, 'word/document.xml');
+  const entries = await readZipEntries(buffer, (n) => n === 'word/document.xml');
+  const xmlText = entries[0]?.text;
   if (!xmlText) throw new Error('DOCX 中未找到正文内容');
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlText, 'application/xml');
   const body = doc.getElementsByTagNameNS('*', 'body')[0] || doc.documentElement;
   const blocks = [];
 
-  const getParagraphText = (p) => {
-    const runs = p.getElementsByTagNameNS('*', 'r');
-    let out = '';
-    for (const r of runs) {
-      const rPr = r.getElementsByTagNameNS('*', 'rPr')[0];
-      const isBold = Boolean(rPr?.getElementsByTagNameNS('*', 'b')[0]);
-      const isItalic = Boolean(rPr?.getElementsByTagNameNS('*', 'i')[0]);
-      let chunk = '';
-      for (const child of r.childNodes) {
-        const ln = child.localName || child.nodeName;
-        if (ln === 't') chunk += child.textContent || '';
-        else if (ln === 'tab') chunk += '\t';
-        else if (ln === 'br') chunk += '\n';
-      }
-      if (!chunk) continue;
-      if (isBold && isItalic) out += `***${chunk}***`;
-      else if (isBold) out += `**${chunk}**`;
-      else if (isItalic) out += `*${chunk}*`;
-      else out += chunk;
+  const extractRunText = (r) => {
+    const rPr = [...r.childNodes].find((c) => (c.localName || c.nodeName) === 'rPr');
+    const hasFlag = (tag) => {
+      if (!rPr) return false;
+      const el = rPr.getElementsByTagNameNS('*', tag)[0];
+      if (!el) return false;
+      const val = el.getAttribute('w:val') ?? el.getAttribute('val');
+      return val !== '0' && val !== 'false';
+    };
+    const isBold = hasFlag('b');
+    const isItalic = hasFlag('i');
+    let chunk = '';
+    for (const child of r.childNodes) {
+      const ln = child.localName || child.nodeName;
+      if (ln === 't') chunk += child.textContent || '';
+      else if (ln === 'tab') chunk += '\t';
+      else if (ln === 'br' || ln === 'cr') chunk += '\n';
+      else if (ln === 'noBreakHyphen') chunk += '-';
     }
+    if (!chunk) return '';
+    if (isBold && isItalic) return `***${chunk}***`;
+    if (isBold) return `**${chunk}**`;
+    if (isItalic) return `*${chunk}*`;
+    return chunk;
+  };
+
+  const getParagraphText = (p) => {
+    let out = '';
+    const walkInline = (node) => {
+      for (const child of node.childNodes) {
+        const ln = child.localName || child.nodeName;
+        if (ln === 'del' || ln === 'pPr' || ln === 'bookmarkStart' || ln === 'bookmarkEnd') continue;
+        if (ln === 'r') out += extractRunText(child);
+        else if (ln === 'hyperlink' || ln === 'ins' || ln === 'smartTag' || ln === 'sdt' || ln === 'sdtContent') {
+          walkInline(child);
+        }
+      }
+    };
+    walkInline(p);
     return out.trim();
   };
 
-  for (const node of body.childNodes) {
-    const ln = node.localName || node.nodeName;
-    if (ln === 'p') {
-      const text = getParagraphText(node);
-      if (!text) continue;
-      const pPr = node.getElementsByTagNameNS('*', 'pPr')[0];
-      const pStyle = pPr?.getElementsByTagNameNS('*', 'pStyle')[0];
-      const styleVal = pStyle?.getAttribute('w:val') || pStyle?.getAttribute('val') || '';
-      const hasNum = Boolean(pPr?.getElementsByTagNameNS('*', 'numPr')[0]);
-      const hm = /^(?:Heading|标题|Title)(\d)?$/i.exec(styleVal);
-      if (hm) {
-        const lvl = Math.min(Math.max(Number(hm[1] || 1), 1), 4);
-        blocks.push(`${'#'.repeat(lvl)} ${text.replace(/\*\*/g, '')}`);
-      } else if (hasNum) {
-        blocks.push(`- ${text}`);
-      } else {
-        blocks.push(text);
-      }
-    } else if (ln === 'tbl') {
-      const rows = [...node.getElementsByTagNameNS('*', 'tr')].map((tr) =>
-        [...tr.getElementsByTagNameNS('*', 'tc')].map((tc) =>
-          [...tc.getElementsByTagNameNS('*', 'p')]
-            .map(getParagraphText)
-            .filter(Boolean)
-            .join(' ')
-            .replace(/\|/g, '\\|')
-        )
-      );
-      if (rows.length) {
-        const colCount = Math.max(...rows.map((r) => r.length), 1);
-        const padRow = (r) => Array.from({ length: colCount }, (_, i) => r[i] || '');
-        const head = padRow(rows[0]);
-        const mdRows = [
-          `| ${head.join(' | ')} |`,
-          `| ${head.map(() => '---').join(' | ')} |`,
-          ...rows.slice(1).map((r) => `| ${padRow(r).join(' | ')} |`),
-        ];
-        blocks.push(mdRows.join('\n'));
+  const walkBlocks = (container) => {
+    for (const node of container.childNodes) {
+      const ln = node.localName || node.nodeName;
+      if (ln === 'p') {
+        const text = getParagraphText(node);
+        if (!text) continue;
+        const pPr = [...node.childNodes].find((c) => (c.localName || c.nodeName) === 'pPr');
+        const pStyle = pPr?.getElementsByTagNameNS('*', 'pStyle')[0];
+        const styleVal = pStyle?.getAttribute('w:val') || pStyle?.getAttribute('val') || '';
+        const hasNum = Boolean(pPr?.getElementsByTagNameNS('*', 'numPr')[0]);
+        const outlineLvl = pPr?.getElementsByTagNameNS('*', 'outlineLvl')[0];
+        const outlineVal = outlineLvl?.getAttribute('w:val') ?? outlineLvl?.getAttribute('val');
+        const hm = /^(?:Heading|标题|Title|Subtitle|a\d)?(\d)?$/i.exec(styleVal);
+        if (/^(?:Heading|标题|Title)/i.test(styleVal) && hm) {
+          const lvl = Math.min(Math.max(Number(hm[1] || 1), 1), 4);
+          blocks.push(`${'#'.repeat(lvl)} ${text.replace(/\*{1,3}/g, '')}`);
+        } else if (outlineVal !== undefined && outlineVal !== null && Number(outlineVal) <= 3) {
+          const lvl = Math.min(Math.max(Number(outlineVal) + 1, 1), 4);
+          blocks.push(`${'#'.repeat(lvl)} ${text.replace(/\*{1,3}/g, '')}`);
+        } else if (hasNum) {
+          blocks.push(`- ${text}`);
+        } else {
+          blocks.push(text);
+        }
+      } else if (ln === 'tbl') {
+        const rows = [...node.getElementsByTagNameNS('*', 'tr')].map((tr) =>
+          [...tr.getElementsByTagNameNS('*', 'tc')].map((tc) =>
+            [...tc.getElementsByTagNameNS('*', 'p')]
+              .map(getParagraphText)
+              .filter(Boolean)
+              .join(' ')
+              .replace(/\|/g, '\\|')
+          )
+        );
+        if (rows.length) {
+          const colCount = Math.max(...rows.map((r) => r.length), 1);
+          const padRow = (r) => Array.from({ length: colCount }, (_, i) => r[i] || '');
+          const head = padRow(rows[0]);
+          const mdRows = [
+            `| ${head.join(' | ')} |`,
+            `| ${head.map(() => '---').join(' | ')} |`,
+            ...rows.slice(1).map((r) => `| ${padRow(r).join(' | ')} |`),
+          ];
+          blocks.push(mdRows.join('\n'));
+        }
+      } else if (ln === 'sdt' || ln === 'sdtContent' || ln === 'txbxContent' || ln === 'ins') {
+        walkBlocks(node);
       }
     }
+  };
+
+  walkBlocks(body);
+  // 兜底：如果特殊嵌套结构导致上面未提取到任何块，直接提取全部 w:p 文本
+  if (!blocks.length) {
+    const allP = [...doc.getElementsByTagNameNS('*', 'p')]
+      .map((p) => p.textContent?.trim())
+      .filter(Boolean);
+    return allP.join('\n\n');
   }
   return blocks.join('\n\n');
+}
+
+/** 轻量 PPTX 提取（按幻灯片顺序输出 Markdown 章节） */
+async function parsePptxToMarkdown(buffer) {
+  const slides = await readZipEntries(buffer, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+  slides.sort((a, b) => {
+    const na = Number(/slide(\d+)\.xml/i.exec(a.name)?.[1] || 0);
+    const nb = Number(/slide(\d+)\.xml/i.exec(b.name)?.[1] || 0);
+    return na - nb;
+  });
+  const parser = new DOMParser();
+  const sections = [];
+  slides.forEach((s, idx) => {
+    const doc = parser.parseFromString(s.text, 'application/xml');
+    const paras = [...doc.getElementsByTagNameNS('*', 'p')]
+      .map((p) =>
+        [...p.getElementsByTagNameNS('*', 't')]
+          .map((t) => t.textContent || '')
+          .join('')
+          .trim()
+      )
+      .filter(Boolean);
+    if (paras.length) {
+      sections.push(`## 第 ${idx + 1} 页\n\n${paras.join('\n\n')}`);
+    }
+  });
+  return sections.join('\n\n');
+}
+
+/** 轻量 XLSX 提取（读取共享字符串与首个工作表转为 Markdown 表格） */
+async function parseXlsxToMarkdown(buffer) {
+  const entries = await readZipEntries(
+    buffer,
+    (n) => n === 'xl/sharedstrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n)
+  );
+  const parser = new DOMParser();
+  const sstEntry = entries.find((e) => e.name.toLowerCase() === 'xl/sharedstrings.xml');
+  const shared = [];
+  if (sstEntry) {
+    const sdoc = parser.parseFromString(sstEntry.text, 'application/xml');
+    for (const si of sdoc.getElementsByTagNameNS('*', 'si')) {
+      const txt = [...si.getElementsByTagNameNS('*', 't')].map((t) => t.textContent || '').join('');
+      shared.push(txt);
+    }
+  }
+  const sheets = entries
+    .filter((e) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(e.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+  const out = [];
+  sheets.slice(0, 5).forEach((sh, sIdx) => {
+    const doc = parser.parseFromString(sh.text, 'application/xml');
+    const rows = [...doc.getElementsByTagNameNS('*', 'row')].slice(0, 200).map((row) =>
+      [...row.getElementsByTagNameNS('*', 'c')].map((cell) => {
+        const type = cell.getAttribute('t');
+        const v = cell.getElementsByTagNameNS('*', 'v')[0]?.textContent || '';
+        const isTxt = [...cell.getElementsByTagNameNS('*', 't')].map((t) => t.textContent || '').join('');
+        const val = type === 's' ? shared[Number(v)] || '' : type === 'inlineStr' ? isTxt : v || isTxt;
+        return String(val).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
+      })
+    ).filter((r) => r.some(Boolean));
+    if (!rows.length) return;
+    const cols = Math.max(...rows.map((r) => r.length), 1);
+    const pad = (r) => Array.from({ length: cols }, (_, i) => r[i] || '');
+    const head = pad(rows[0]);
+    const md = [
+      sheets.length > 1 ? `## 工作表 ${sIdx + 1}\n` : '',
+      `| ${head.join(' | ')} |`,
+      `| ${head.map(() => '---').join(' | ')} |`,
+      ...rows.slice(1).map((r) => `| ${pad(r).join(' | ')} |`),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    out.push(md);
+  });
+  return out.join('\n\n');
+}
+
+/** 轻量旧版二进制 .doc / .wps 文本提取（同时支持 UTF-16LE 中文与 ASCII/GBK 段落） */
+function parseLegacyDocToText(buffer) {
+  const bytes = new Uint8Array(buffer);
+  // 检测是否是伪装为 .doc 的 RTF 或 HTML 或 ZIP(DOCX)
+  const headAscii = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(32, bytes.length)));
+  if (headAscii.startsWith('{\\rtf')) return parseRtfToText(decodeTextBuffer(buffer));
+  if (/^\s*<(?:!doctype|html|xml|\?xml)/i.test(headAscii)) {
+    const html = decodeTextBuffer(buffer);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return (doc.body?.innerText || doc.body?.textContent || '').trim();
+  }
+
+  // 从 OLE2 二进制中提取连续 UTF-16LE 可读中文/英文段落
+  const u16 = new TextDecoder('utf-16le').decode(bytes);
+  const runs = [];
+  const re = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffefA-Za-z0-9 ,.;:!?'"()\[\]{}\-—–·/\\@#%&*+=~`<>，。！？、；：“”‘’（）【】《》\t\r\n]{6,}/g;
+  let m;
+  while ((m = re.exec(u16)) !== null) {
+    const seg = m[0].replace(/\r\n?/g, '\n').trim();
+    // 过滤 OLE 内部元数据关键字
+    if (
+      seg.length >= 6 &&
+      !/^(?:Root Entry|WordDocument|1Table|0Table|SummaryInformation|DocumentSummaryInformation|CompObj|Microsoft Word|Normal|Heading|Times New Roman|Calibri|SimSun|宋体|微软雅黑)+$/i.test(
+        seg
+      ) &&
+      (/[\u4e00-\u9fff]{2,}/.test(seg) || /[A-Za-z]{4,}\s+[A-Za-z]{2,}/.test(seg))
+    ) {
+      runs.push(seg);
+    }
+  }
+  if (runs.length) {
+    return [...new Set(runs)].join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  // 回退纯文本提取
+  return decodeTextBuffer(buffer)
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\uFFFD]+/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 4 && /[\u4e00-\u9fffA-Za-z0-9]/.test(l))
+    .join('\n');
 }
 
 /** 轻量 RTF 解析为可读段落文本（支持 Unicode \uN 与中文编码转义） */
 function parseRtfToText(raw) {
   let s = raw.replace(/\r\n/g, '\n');
-  // 移除 fonttbl / colortbl / stylesheet 等头部控制组
   s = s.replace(/\{\\\*?[^{}]*(?:fonttbl|colortbl|stylesheet|info|pict)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, '');
-  // 还原 Unicode \uXXXX?
   s = s.replace(/\\u(-?\d+)\??/g, (_, n) => {
     const code = Number(n);
     return String.fromCharCode(code < 0 ? code + 65536 : code);
   });
-  // 还原十六进制字节序列（常见 GBK 汉字）
   s = s.replace(/(?:\\'[0-9a-f]{2})+/gi, (seq) => {
     const hexes = seq.match(/[0-9a-f]{2}/gi) || [];
     const arr = new Uint8Array(hexes.map((h) => parseInt(h, 16)));
@@ -284,20 +469,20 @@ export function parseDelimitedTable(text, delimiter = ',') {
 export function detectDocFormat(ext = '', text = '') {
   const e = (ext || '').toLowerCase();
   if (e === 'pdf') return 'pdf';
-  if (e === 'docx') return 'markdown';
+  if (e === 'docx' || e === 'docm' || e === 'dotx' || e === 'pptx' || e === 'xlsx') return 'markdown';
   if (e === 'md' || e === 'markdown' || e === 'mdx') return 'markdown';
-  if (e === 'json' || e === 'jsonl') return 'json';
+  if (e === 'json' || e === 'jsonl' || e === 'ndjson') return 'json';
   if (e === 'csv') return 'csv';
   if (e === 'tsv') return 'tsv';
   if (
     [
-      'yaml', 'yml', 'toml', 'xml', 'html', 'htm', 'css', 'scss', 'js', 'jsx', 'ts', 'tsx',
-      'py', 'rb', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'cpp', 'sh', 'bash', 'sql', 'graphql', 'ini', 'cfg', 'conf',
+      'yaml', 'yml', 'toml', 'xml', 'html', 'htm', 'css', 'scss', 'less', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx',
+      'vue', 'svelte', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'cpp', 'h', 'hpp', 'cs', 'php',
+      'sh', 'bash', 'zsh', 'ps1', 'bat', 'sql', 'graphql', 'gql', 'ini', 'cfg', 'conf', 'properties',
     ].includes(e)
   ) {
     return 'code';
   }
-  // 纯文本如果包含明显 Markdown 标题或围栏代码块，也按富文本排版展示
   if (/^#{1,4}\s+.+/m.test(text) || /^```/m.test(text)) return 'markdown';
   return 'text';
 }
@@ -307,7 +492,6 @@ export function computeTextStats(text = '') {
   const clean = text.trim();
   if (!clean) return { charCount: 0, lineCount: 0, readMin: 1 };
   const lineCount = clean.split(/\r?\n/).length;
-  // 中文按字符算，英文按单词算，合并为自然字数
   const cjk = (clean.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
   const latinWords = (clean.replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, ' ').match(/[A-Za-z0-9_-]+/g) || []).length;
   const charCount = cjk + latinWords || clean.replace(/\s+/g, '').length;
@@ -359,10 +543,11 @@ export function extractDocTags(text = '', filename = '', ext = '') {
   }
   const e = (ext || '').toLowerCase();
   if (e === 'md' || e === 'markdown') found.push('Markdown');
-  else if (e === 'docx' || e === 'doc') found.push('Word文档');
+  else if (e === 'docx' || e === 'doc' || e === 'docm' || e === 'wps') found.push('Word文档');
   else if (e === 'pdf') found.push('PDF文档');
   else if (e === 'json' || e === 'jsonl') found.push('JSON');
-  else if (e === 'csv' || e === 'tsv') found.push('表格数据');
+  else if (e === 'csv' || e === 'tsv' || e === 'xlsx') found.push('表格数据');
+  else if (e === 'pptx') found.push('演示文稿');
   else if (e === 'yaml' || e === 'yml') found.push('YAML');
   if (!found.length) found.push('提示词');
   return [...new Set(found)].slice(0, 6);
@@ -371,9 +556,10 @@ export function extractDocTags(text = '', filename = '', ext = '') {
 /** 提取大纲目录（支持 Markdown 标题、中文章节编号与 JSON 顶级字段） */
 export function extractHeadings(text = '', format = 'markdown') {
   const headings = [];
+  const sample = text.length > 200000 ? text.slice(0, 200000) : text;
   if (format === 'markdown') {
     let inFence = false;
-    const lines = text.split(/\r?\n/);
+    const lines = sample.split(/\r?\n/);
     let idx = 0;
     for (const line of lines) {
       if (/^\s*```/.test(line)) {
@@ -388,7 +574,7 @@ export function extractHeadings(text = '', format = 'markdown') {
       }
     }
   } else if (format === 'text') {
-    const lines = text.split(/\r?\n/);
+    const lines = sample.split(/\r?\n/);
     let idx = 0;
     for (const line of lines) {
       const t = line.trim();
@@ -399,7 +585,7 @@ export function extractHeadings(text = '', format = 'markdown') {
     }
   } else if (format === 'json') {
     try {
-      const obj = JSON.parse(text);
+      const obj = JSON.parse(sample);
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
         Object.keys(obj)
           .slice(0, 24)
@@ -408,6 +594,23 @@ export function extractHeadings(text = '', format = 'markdown') {
     } catch {}
   }
   return headings;
+}
+
+function isZipMagic(buffer) {
+  if (buffer.byteLength < 4) return false;
+  const b = new Uint8Array(buffer, 0, 4);
+  return b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05);
+}
+
+/** 带超时的异步包装，避免任何异常文档导致解析卡死 */
+function withTimeout(promise, ms = 12000) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => {
+      timer = setTimeout(() => rej(new Error('文档本地解析超时，已回退基础预览')), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** 统一解析本地 File 或 Blob/ArrayBuffer 为可视化预览结构 */
@@ -429,8 +632,23 @@ export async function parseDocumentFile(file) {
     };
   }
 
-  const buffer = await file.arrayBuffer();
-  return parseDocumentBuffer(buffer, file.name, ext);
+  try {
+    const buffer = await file.arrayBuffer();
+    return await withTimeout(parseDocumentBuffer(buffer, file.name, ext), 12000);
+  } catch (e) {
+    return {
+      ext,
+      format: 'text',
+      text: '',
+      parseWarning: e?.message || '文档暂无法直接解析正文，仍可正常上传与下载原文档',
+      charCount: 0,
+      lineCount: 0,
+      readMin: 1,
+      excerpt: `${ext.toUpperCase()} 文档 · ${file.name}`,
+      tags: extractDocTags('', file.name, ext),
+      headings: [],
+    };
+  }
 }
 
 export async function parseDocumentBuffer(buffer, filename = 'document.txt', forcedExt = '') {
@@ -454,21 +672,38 @@ export async function parseDocumentBuffer(buffer, filename = 'document.txt', for
   let text = '';
   let format = 'text';
   let parseWarning = '';
+  const zipDoc = isZipMagic(buffer);
 
-  if (ext === 'docx') {
+  if (ext === 'docx' || ext === 'docm' || ext === 'dotx' || ((ext === 'doc' || ext === 'wps') && zipDoc)) {
     try {
       text = await parseDocxToMarkdown(buffer);
       format = 'markdown';
     } catch (e) {
-      parseWarning = e.message || 'DOCX 解析异常，已切换纯文本提取';
-      text = decodeTextBuffer(buffer).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ' ');
+      parseWarning = e.message || 'DOCX 解析异常，已切换文本提取模式';
+      text = parseLegacyDocToText(buffer);
       format = 'text';
     }
-  } else if (ext === 'odt') {
+  } else if (ext === 'pptx' && zipDoc) {
     try {
-      const xmlText = await readZipEntryText(buffer, 'content.xml');
-      if (xmlText) {
-        const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+      text = await parsePptxToMarkdown(buffer);
+      format = 'markdown';
+    } catch (e) {
+      parseWarning = e.message || 'PPTX 解析异常';
+      text = '';
+    }
+  } else if (ext === 'xlsx' && zipDoc) {
+    try {
+      text = await parseXlsxToMarkdown(buffer);
+      format = 'markdown';
+    } catch (e) {
+      parseWarning = e.message || 'XLSX 解析异常';
+      text = '';
+    }
+  } else if (ext === 'odt' && zipDoc) {
+    try {
+      const entries = await readZipEntries(buffer, (n) => n === 'content.xml');
+      if (entries[0]?.text) {
+        const doc = new DOMParser().parseFromString(entries[0].text, 'application/xml');
         text = [...doc.getElementsByTagNameNS('*', 'p')]
           .map((p) => p.textContent?.trim())
           .filter(Boolean)
@@ -479,24 +714,38 @@ export async function parseDocumentBuffer(buffer, filename = 'document.txt', for
       parseWarning = 'ODT 解析失败';
       text = '';
     }
+  } else if (ext === 'epub' && zipDoc) {
+    try {
+      const entries = await readZipEntries(buffer, (n) => /\.(x?html|htm)$/.test(n));
+      const parser = new DOMParser();
+      text = entries
+        .slice(0, 30)
+        .map((e) => {
+          const d = parser.parseFromString(e.text, 'text/html');
+          return (d.body?.innerText || d.body?.textContent || '').trim();
+        })
+        .filter(Boolean)
+        .join('\n\n');
+      format = 'text';
+    } catch {
+      parseWarning = 'EPUB 解析失败';
+      text = '';
+    }
   } else if (ext === 'rtf') {
     text = parseRtfToText(decodeTextBuffer(buffer));
     format = 'text';
-  } else if (ext === 'doc') {
-    // 旧版二进制 .doc 提取可见文本段落
-    const raw = decodeTextBuffer(buffer);
-    text = raw
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\uFFFD]+/g, '\n')
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l.length >= 2 && /[\u4e00-\u9fffA-Za-z0-9]/.test(l))
-      .join('\n');
-    parseWarning = '旧版 .doc 二进制格式仅提取可读文本，建议另存为 .docx 或 .md 获得最佳排版效果';
+  } else if (ext === 'doc' || ext === 'wps' || ext === 'pages') {
+    text = parseLegacyDocToText(buffer);
+    if (!text) {
+      parseWarning = `当前 .${ext} 为专有二进制格式，建议另存为 .docx / .md / .txt 获得最佳 Apple 排版预览效果（仍支持上传与下载）`;
+    } else if (ext === 'doc' || ext === 'wps') {
+      parseWarning = `旧版 .${ext} 二进制格式已自动提取可读正文，如需保留完整标题与表格排版建议另存为 .docx 或 .md`;
+    }
     format = 'text';
   } else {
     text = decodeTextBuffer(buffer);
     format = detectDocFormat(ext, text);
-    if (format === 'json') {
+    if (format === 'json' && text.length <= 500000) {
       try {
         text = JSON.stringify(JSON.parse(text), null, 2);
       } catch {}
@@ -536,7 +785,7 @@ export async function fetchAndParseDocument(url, filename = '', forcedExt = '') 
       charCount: 0,
       lineCount: 0,
       readMin: 1,
-      excerpt: `PDF 文档`,
+      excerpt: 'PDF 文档',
       tags: ['PDF文档'],
       headings: [],
     };
@@ -547,7 +796,7 @@ export async function fetchAndParseDocument(url, filename = '', forcedExt = '') 
   const res = await fetch(url);
   if (!res.ok) throw new Error(`文档加载失败 (${res.status})`);
   const buf = await res.arrayBuffer();
-  const parsed = await parseDocumentBuffer(buf, filename || url, ext);
+  const parsed = await withTimeout(parseDocumentBuffer(buf, filename || url, ext), 12000);
   cacheParsedDoc(cacheKey, parsed);
   return parsed;
 }

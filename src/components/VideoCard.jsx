@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { colorOf, extLabel, fmtDuration, fmtSize, fmtViews, mediaKindOf, timeAgo } from '../utils';
-import { fetchAndParseDocument } from '../docParser';
+import { fetchAndParseDocument, getFileExt } from '../docParser';
 import {
   IconCheck,
   IconCopy,
@@ -272,7 +272,7 @@ export function PromptCard({ v, category, activeTags = [], onTagClick, onToggleF
     try {
       let text = '';
       if (!isPdf && v.video_url) {
-        const parsed = await fetchAndParseDocument(v.video_url, v.title);
+        const parsed = await fetchAndParseDocument(v.video_url, v.title, getFileExt(v.video_path));
         text = parsed?.text || '';
       }
       if (!text) text = v.description || v.title;

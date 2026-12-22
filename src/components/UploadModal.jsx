@@ -10,7 +10,7 @@ import {
   fmtDuration,
   kindLabel,
 } from '../utils';
-import { DOC_ACCEPT_ATTR, getFileExt } from '../docParser';
+import { getFileExt } from '../docParser';
 import { autoTag, autoTagEnabled, setAutoTagEnabled, getAutoTagStatus, onAutoTagStatus } from '../autotag';
 import { IconClose, IconUpload, IconPlay, IconImage, IconSparkles, IconDoc, IconEye } from '../icons';
 import { useToast } from './Toast';
@@ -45,6 +45,7 @@ export default function UploadModal({
   const [kind, setKind] = useState(inferredKind);
   const [items, setItems] = useState([]);
   const [previewKey, setPreviewKey] = useState(null);
+  const [dzActive, setDzActive] = useState(false);
   const kindCats = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
   const [catId, setCatId] = useState(() =>
     defaultCat && categories.some((c) => c.id === defaultCat && c.kind === inferredKind) ? defaultCat : ''
@@ -228,15 +229,17 @@ export default function UploadModal({
   const hasLiveDocPreview = Boolean(activePreviewItem?.meta?.parsedDoc);
 
   const ready = items.filter((i) => i.status === 'ready');
+  const failedItems = items.filter((i) => i.status === 'error');
+  const doneCount = items.filter((i) => i.status === 'done').length;
   const taggingCount = items.filter((i) => i.tagState === 'tagging').length;
   const allDone = items.length > 0 && items.every((i) => i.status === 'done' || i.status === 'error');
 
-  const start = async () => {
-    if (!ready.length) return;
+  const start = async (targets = ready) => {
+    if (busy || !targets.length) return;
     setBusy(true);
     let ok = 0;
-    for (const it of ready) {
-      patch(it.key, { status: 'uploading', progress: 0 });
+    for (const it of targets) {
+      patch(it.key, { status: 'uploading', progress: 0, error: '' });
       const effectiveCat = it.categoryId || (it.mediaType === kind ? catId || null : null);
       const effectiveDesc =
         desc.trim() || (it.mediaType === 'prompt' ? it.meta?.parsedDoc?.excerpt || '' : '');
@@ -262,11 +265,22 @@ export default function UploadModal({
         ok++;
         onUploaded?.();
       } catch (e) {
-        patch(it.key, { status: 'error', error: e.message });
+        patch(it.key, { status: 'error', error: e.message || '上传失败，请重试' });
       }
     }
     setBusy(false);
-    if (ok) toast(`已上传 ${ok} 个素材到草稿箱，等待管理员审核`);
+    if (ok) toast(`已上传 ${ok} 个素材到「草稿箱」，点击前往草稿箱预览或审核`);
+  };
+
+  const retryFailed = () => {
+    const retryable = failedItems.filter((it) => it.file.size <= MAX_UPLOAD_MB * 1024 * 1024);
+    if (retryable.length) start(retryable);
+  };
+
+  const goToDrafts = () => {
+    const filterPath = kind === 'prompt' ? '#/drafts/prompt' : kind === 'image' ? '#/drafts/image' : kind === 'video' ? '#/drafts/video' : '#/drafts';
+    onClose();
+    location.hash = filterPath;
   };
 
   const previewCatName = activePreviewItem
@@ -317,12 +331,27 @@ export default function UploadModal({
         <div className={`upload-workspace ${hasLiveDocPreview ? 'split' : ''}`}>
           <div className="modal-body">
             <div
-              className="dropzone"
+              className={`dropzone ${hasLiveDocPreview ? 'compact' : ''} ${dzActive ? 'drag-over' : ''}`}
               onClick={() => inputRef.current.click()}
-              onDragOver={(e) => e.preventDefault()}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDzActive(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDzActive(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.currentTarget.contains(e.relatedTarget)) setDzActive(false);
+              }}
               onDrop={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                setDzActive(false);
                 if (e.dataTransfer?.files?.length) {
                   addFiles([...e.dataTransfer.files], kind);
                 }
@@ -331,10 +360,10 @@ export default function UploadModal({
               <div className="dz-icon">
                 {isDoc ? <IconDoc /> : <IconUpload />}
               </div>
-              <b>{isDoc ? '点击选择或拖拽任意文本文档到此处（支持本地实时预览）' : `点击选择或拖拽${noun}文件到此处`}</b>
+              <b>{isDoc ? '点击选择或拖拽任意文本文档（本地实时预览）' : `点击选择或拖拽${noun}文件到此处`}</b>
               <span className="muted">
                 {isDoc
-                  ? `支持 MD / TXT / DOCX / PDF / RTF / JSON / CSV / YAML / 代码等全部文本文档 · 单文件不超过 ${MAX_UPLOAD_MB}MB`
+                  ? `支持 MD / TXT / DOCX / DOC / PDF / RTF / JSON / CSV / YAML / 代码等全部文本文档 · ≤ ${MAX_UPLOAD_MB}MB`
                   : isImg
                   ? `支持 PNG / JPG / WebP / GIF / SVG，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`
                   : `支持 MP4 / WebM / MOV 等，可多选 · 单文件不超过 ${MAX_UPLOAD_MB}MB`}
@@ -342,7 +371,7 @@ export default function UploadModal({
               <input
                 ref={inputRef}
                 type="file"
-                accept={isDoc ? DOC_ACCEPT_ATTR : isImg ? 'image/*' : 'video/*,.mkv,.mov,.m4v'}
+                accept={isDoc ? undefined : isImg ? 'image/*' : 'video/*,.mkv,.mov,.m4v'}
                 multiple
                 hidden
                 onChange={(e) => {
@@ -384,11 +413,17 @@ export default function UploadModal({
               </div>
             )}
 
-            <div className="upload-draft-note">
-              {isDoc
-                ? '文档已在本地即时解析预览（UTF-8 / GBK 自动识别，零乱码）；上传后进入「草稿箱」，管理员审核通过后显示在提示词栏。'
-                : '新上传的素材将进入「草稿箱」，所有人均可预览，管理员审核通过后显示在视频/图片/提示词栏。'}
-            </div>
+            {allDone && doneCount > 0 ? (
+              <div className="upload-done-banner">
+                ✓ 已成功上传 <b>{doneCount}</b> 个素材至「草稿箱」（所有上传默认先入草稿箱，管理员审核通过后显示在{noun}栏）。
+              </div>
+            ) : (
+              <div className="upload-draft-note">
+                {isDoc
+                  ? '选择文档后右侧即刻本地实时预览（UTF-8 / GBK 自动识别，零乱码）；上传后进入「草稿箱」，审核通过后展示在提示词栏。'
+                  : '新上传的素材将进入「草稿箱」，所有人均可预览，管理员审核通过后显示在视频/图片/提示词栏。'}
+              </div>
+            )}
 
             {items.length > 0 && (
               <>
@@ -574,17 +609,33 @@ export default function UploadModal({
 
         <div className="modal-foot">
           <span className="muted">
-            {items.length ? `共 ${items.length} 个文件${taggingCount ? ' · 正在识别内容…' : ''}` : ''}
+            {items.length
+              ? `共 ${items.length} 个文件${doneCount ? ` · 已完成 ${doneCount}` : ''}${failedItems.length ? ` · 失败 ${failedItems.length}` : ''}${taggingCount ? ' · 正在识别内容…' : ''}`
+              : ''}
           </span>
-          {allDone ? (
-            <button className="btn accent" onClick={onClose}>
-              完成
-            </button>
-          ) : (
-            <button className="btn accent" disabled={busy || !ready.length} onClick={start}>
-              {busy ? '上传中…' : ready.length ? `上传 ${ready.length} 个${noun}` : `上传${noun}`}
-            </button>
-          )}
+          <div className="row">
+            {allDone ? (
+              <>
+                {failedItems.some((it) => it.file.size <= MAX_UPLOAD_MB * 1024 * 1024) && (
+                  <button type="button" className="btn" onClick={retryFailed}>
+                    重试失败项
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={onClose}>
+                  留在当前页
+                </button>
+                {doneCount > 0 && (
+                  <button type="button" className="btn accent" onClick={goToDrafts}>
+                    前往草稿箱预览 / 审核 →
+                  </button>
+                )}
+              </>
+            ) : (
+              <button type="button" className="btn accent" disabled={busy || !ready.length} onClick={() => start()}>
+                {busy ? '上传中…' : ready.length ? `上传 ${ready.length} 个${noun}` : `上传${noun}`}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

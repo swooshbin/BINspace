@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import VideoCard, { PinCard, PromptCard } from './VideoCard';
 import MasonryGrid, { MasonrySkeleton } from './MasonryGrid';
-import { IconUpload, Logo } from '../icons';
+import { IconInbox, IconUpload, Logo } from '../icons';
 import { colorOf, kindBaseHash, kindLabel, mediaKindOf } from '../utils';
 
 const VIDEO_SORTS = {
@@ -117,6 +117,7 @@ export default function HomePage({
   ];
 
   const noun = kindLabel(kind);
+  const pendingDrafts = counts.draft?.[kind] || 0;
   const hasFilter = Boolean(q || activeTags.length);
   const COLLAPSE_LIMIT = 18;
   const visibleTags = tagsExpanded ? tagStats : tagStats.slice(0, COLLAPSE_LIMIT);
@@ -183,6 +184,21 @@ export default function HomePage({
           </select>
         </label>
       </div>
+
+      {pendingDrafts > 0 && (
+        <div className="draft-pending-bar">
+          <span className="draft-pending-left">
+            <IconInbox width="15" height="15" />
+            <span>
+              草稿箱中有 <b>{pendingDrafts}</b> {isImg ? '张' : isDoc ? '篇' : '个'}待审核{noun}
+              （所有人可预览，管理员审核通过后显示在此栏）
+            </span>
+          </span>
+          <a className="draft-pending-link" href={`#/drafts/${kind}`}>
+            前往草稿箱预览 / 审核 →
+          </a>
+        </div>
+      )}
 
       {tagStats.length > 0 && (
         <div className="tag-bar" aria-label="按关键词筛选">
@@ -324,13 +340,21 @@ export default function HomePage({
             </div>
           ) : (
             <div className="empty-actions">
-              <button className="btn accent lg" onClick={() => onUpload(kind)}>
-                <IconUpload width="17" height="17" />
-                <span>
-                  上传{noun}
-                  {current && cat !== 'none' ? `到「${current.name}」` : ''}
-                </span>
-              </button>
+              <div className="row">
+                <button className="btn accent lg" onClick={() => onUpload(kind)}>
+                  <IconUpload width="17" height="17" />
+                  <span>
+                    上传{noun}
+                    {current && cat !== 'none' ? `到「${current.name}」` : ''}
+                  </span>
+                </button>
+                {pendingDrafts > 0 && (
+                  <a className="btn lg" href={`#/drafts/${kind}`}>
+                    <IconInbox width="16" height="16" />
+                    <span>查看 {pendingDrafts} 个待审核草稿</span>
+                  </a>
+                )}
+              </div>
               <span className="empty-tip">或直接拖拽本地{noun}文件到此窗口</span>
             </div>
           )}

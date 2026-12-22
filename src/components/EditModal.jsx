@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IconClose, IconSparkles } from '../icons';
 import { autoTag, getAutoTagStatus, onAutoTagStatus } from '../autotag';
-import { fetchAndParseDocument, extractDocTags } from '../docParser';
+import { fetchAndParseDocument, extractDocTags, getFileExt } from '../docParser';
 import { mediaKindOf, kindLabel } from '../utils';
 import CategorySelect from './CategorySelect';
 import TagInput from './TagInput';
@@ -26,7 +26,9 @@ export default function EditModal({ video, categories, onAddCategory, onClose, o
     if (kind === 'prompt') {
       setAiBusy(true);
       try {
-        const parsed = video.video_url ? await fetchAndParseDocument(video.video_url, video.title) : null;
+        const parsed = video.video_url
+          ? await fetchAndParseDocument(video.video_url, video.title, getFileExt(video.video_path))
+          : null;
         const found = extractDocTags(parsed?.text || description, title, parsed?.ext || '');
         if (found.length) {
           setTags((prev) => (prev.length ? [...new Set([...prev, ...found])].slice(0, 12) : found));

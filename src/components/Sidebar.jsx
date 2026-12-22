@@ -240,91 +240,95 @@ export default function Sidebar({
         </div>
       )}
 
-      <div className="sb-section">
-        <a className={`sb-item ${activePage === 'brand' ? 'active' : ''}`} href="#/">
-          <IconSparkles width="18" height="18" />
-          <span className="sb-label">搜索主页</span>
-        </a>
-      </div>
-
-      {/* 左侧收藏栏：简洁入口，点击查看全部收藏 */}
-      <div className="sb-section sb-fav-section">
-        <div className="sb-title">
-          <span>收藏栏</span>
-        </div>
-        <div className="sb-list">
-          <a
-            className={`sb-item ${activePage === 'favorites' && activeFavFilter === 'all' ? 'active' : ''}`}
-            href="#/favorites"
-          >
-            <IconStar
-              width="17"
-              height="17"
-              filled={favCounts.all > 0}
-              className={favCounts.all > 0 ? 'star-gold' : ''}
-            />
-            <span className="sb-label">我的收藏</span>
-            <span className="sb-count">{favCounts.all || 0}</span>
+      <div className="sb-scroll">
+        <div className="sb-section">
+          <a className={`sb-item ${activePage === 'brand' ? 'active' : ''}`} href="#/">
+            <IconSparkles width="18" height="18" />
+            <span className="sb-label">搜索主页</span>
           </a>
         </div>
+
+        {/* 左侧收藏栏：简洁入口，点击查看全部收藏 */}
+        <div className="sb-section sb-fav-section">
+          <div className="sb-title">
+            <span>收藏栏</span>
+          </div>
+          <div className="sb-list">
+            <a
+              className={`sb-item ${activePage === 'favorites' && activeFavFilter === 'all' ? 'active' : ''}`}
+              href="#/favorites"
+            >
+              <IconStar
+                width="17"
+                height="17"
+                filled={favCounts.all > 0}
+                className={favCounts.all > 0 ? 'star-gold' : ''}
+              />
+              <span className="sb-label">我的收藏</span>
+              <span className="sb-count">{favCounts.all || 0}</span>
+            </a>
+          </div>
+        </div>
+
+        <MediaGroup
+          kind="video"
+          title="视频类"
+          icon={<IconVideo width="18" height="18" />}
+          categories={videoCats}
+          counts={counts.video}
+          activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
+          activeCat={activeCat}
+          actions={actions}
+        />
+
+        <MediaGroup
+          kind="image"
+          title="图片类"
+          icon={<IconImage width="18" height="18" />}
+          categories={imageCats}
+          counts={counts.image}
+          activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
+          activeCat={activeCat}
+          actions={actions}
+        />
+
+        <MediaGroup
+          kind="prompt"
+          title="提示词"
+          icon={<IconDoc width="18" height="18" />}
+          categories={promptCats}
+          counts={counts.prompt}
+          activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
+          activeCat={activeCat}
+          actions={actions}
+        />
       </div>
 
-      <MediaGroup
-        kind="video"
-        title="视频类"
-        icon={<IconVideo width="18" height="18" />}
-        categories={videoCats}
-        counts={counts.video}
-        activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
-        activeCat={activeCat}
-        actions={actions}
-      />
-
-      <MediaGroup
-        kind="image"
-        title="图片类"
-        icon={<IconImage width="18" height="18" />}
-        categories={imageCats}
-        counts={counts.image}
-        activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
-        activeCat={activeCat}
-        actions={actions}
-      />
-
-      <MediaGroup
-        kind="prompt"
-        title="提示词"
-        icon={<IconDoc width="18" height="18" />}
-        categories={promptCats}
-        counts={counts.prompt}
-        activeKind={activePage === 'browse' || activePage === 'watch' ? activeKind : null}
-        activeCat={activeCat}
-        actions={actions}
-      />
-
-      {/* 底部草稿箱：只显示数量，不展开条目 */}
-      <div className="sb-section">
-        <div className="sb-list">
-          <a className={`sb-item ${activePage === 'drafts' ? 'active' : ''}`} href="#/drafts">
-            <IconInbox width="18" height="18" />
-            <span className="sb-label">草稿箱</span>
-            <span className="sb-count">{draftCounts.all || 0}</span>
-          </a>
+      {/* 固定置底草稿箱：始终可见，只显示数量，不展开条目 */}
+      <div className="sb-bottom">
+        <div className="sb-section sb-draft-pin">
+          <div className="sb-list">
+            <a className={`sb-item ${activePage === 'drafts' ? 'active' : ''}`} href="#/drafts">
+              <IconInbox width="18" height="18" />
+              <span className="sb-label">草稿箱</span>
+              <span className={`sb-count ${draftCounts.all > 0 ? 'has-drafts' : ''}`}>{draftCounts.all || 0}</span>
+            </a>
+          </div>
         </div>
-      </div>
 
-      <div className="sb-foot">
-        <div className={`mode ${isCloud ? 'cloud' : 'local'}`}>
-          <i />
-          {isCloud ? (
-            <>
-              <IconCloud width="14" height="14" /> 云端实时同步
-            </>
-          ) : (
-            '当前为本地浏览器存储'
-          )}
+        <div className="sb-foot">
+          <div className={`mode ${isCloud ? 'cloud' : 'local'}`}>
+            <i />
+            {isCloud ? (
+              <>
+                <IconCloud width="14" height="14" /> 云端实时同步
+              </>
+            ) : (
+              '当前为本地浏览器存储'
+            )}
+          </div>
+          <p>拖拽视频、图片或文本文档到窗口即可上传</p>
         </div>
-        <p>拖拽视频、图片或文本文档到窗口即可上传</p>
       </div>
     </nav>
   );

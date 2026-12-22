@@ -100,6 +100,8 @@ function createCloudStore() {
         } catch {}
         reject(new Error(msg));
       };
+      xhr.timeout = 120000;
+      xhr.ontimeout = () => reject(new Error('上传超时，请检查网络后重试'));
       xhr.onerror = () => reject(new Error('网络错误，上传失败'));
       xhr.send(blob);
     });
@@ -142,7 +144,7 @@ function createCloudStore() {
       const contentType = isDoc
         ? ext === 'pdf'
           ? 'application/pdf'
-          : ['docx', 'doc', 'odt'].includes(ext)
+          : ['docx', 'docm', 'dotx', 'doc', 'wps', 'odt', 'xlsx', 'pptx', 'epub', 'pages'].includes(ext)
           ? 'application/octet-stream'
           : 'text/plain; charset=utf-8'
         : file.type || (isImg ? 'image/png' : 'video/mp4');
@@ -252,6 +254,8 @@ function createServerStore() {
         } catch {}
         reject(new Error(msg));
       };
+      xhr.timeout = 120000;
+      xhr.ontimeout = () => reject(new Error('上传超时，请检查网络后重试'));
       xhr.onerror = () => reject(new Error('网络错误，上传失败'));
       xhr.send(blob);
     });
